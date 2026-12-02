@@ -1,0 +1,192 @@
+import type React from 'react';
+import { useEffect, useState } from 'react';
+import type { Config, NomeChave } from '../../../shared/types';
+import { chamar } from '../api';
+import { useApp } from '../App';
+
+interface Servico {
+  chave: NomeChave;
+  nome: string;
+  para: string;
+  gratis: string;
+  link: string;
+  teste?: string;
+  opcional?: boolean;
+}
+
+const SERVICOS: Servico[] = [
+  { chave: 'gemini', nome: 'Google Gemini', para: 'Chat, pesquisa no Google e roteiro', gratis: 'Grátis com conta Google (limite diário generoso)', link: 'https://aistudio.google.com/apikey', teste: 'texto' },
+  { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'texto', opcional: true },
+  { chave: 'youtube', nome: 'YouTube Data API', para: 'Métricas reais do que está em alta', gratis: 'Grátis: cerca de 100 pesquisas por dia', link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', teste: 'youtube', opcional: true },
+  { chave: 'zernio', nome: 'Zernio', para: 'Postar e agendar no TikTok, Instagram, YouTube', gratis: 'Conforme seu plano na Zernio', link: 'https://zernio.com', teste: 'zernio' },
+  { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Funciona sem chave; a chave grátis tira a fila', link: 'https://pollinations.ai', opcional: true },
+  { chave: 'cloudflare', nome: 'Cloudflare Workers AI', para: 'Imagens FLUX rápidas', gratis: 'Grátis: cerca de 100+ imagens por dia', link: 'https://dash.cloudflare.com/profile/api-tokens', opcional: true },
+  { chave: 'elevenlabs', nome: 'ElevenLabs', para: 'Voz premium (opcional)', gratis: 'Grátis: 10 mil caracteres por mês', link: 'https://elevenlabs.io/app/settings/api-keys', opcional: true },
+];
+
+export function Chaves(): React.JSX.Element {
+  const { config, setConfig, tentar, avisar } = useApp();
+  const [valores, setValores] = useState<Partial<Record<NomeChave, string>>>({});
+  const [resultado, setResultado] = useState<Record<string, string>>({});
+  const [versao, setVersao] = useState('');
+
+  useEffect(() => {
+    void chamar<string>('versao').then(setVersao);
+  }, []);
+
+  async function salvarCfg(c: Partial<Config>): Promise<void> {
+    const n = await tentar(() => chamar<Config>('config.salvar', c));
+    if (n) setConfig(n);
+  }
+
+  async function salvar(s: Servico, remover = false): Promise<void> {
+    const n = await tentar(() => chamar<Config>('chave.salvar', s.chave, remover ? '' : (valores[s.chave] ?? '')));
+    if (!n) return;
+    setConfig(n);
+    setValores((v) => ({ ...v, [s.chave]: '' }));
+    avisar(remover ? `Chave do ${s.nome} removida.` : `Chave do ${s.nome} salva.`, 'ok');
+  }
+
+  async function testar(qual: string, rotulo: string): Promise<void> {
+    setResultado((r) => ({ ...r, [rotulo]: '⏳ testando…' }));
+    try {
+      const msg = await chamar<string>('testar', qual);
+      setResultado((r) => ({ ...r, [rotulo]: `✅ ${msg}` }));
+    } catch (e) {
+      setResultado((r) => ({ ...r, [rotulo]: `❌ ${e instanceof Error ? e.message : e}` }));
+    }
+  }
+
+  const link = (u: string, t: string): React.JSX.Element => (
+    <a href="#" onClick={(e) => (e.preventDefault(), void chamar('abrirLink', u))}>
+      {t}
+    </a>
+  );
+
+  return (
+    <div className="pagina">
+      <div className="pagina-interna">
+        <div className="card">
+          <h3 className="titulo">Como funciona</h3>
+          <p style={{ margin: 0 }}>
+            Para começar só precisa da chave grátis do <b>Gemini</b>. Voz (Edge TTS) e imagens (Pollinations) já funcionam sem chave. As chaves ficam só neste
+            computador, criptografadas pelo Windows, e nunca vão para o código nem para o GitHub.
+          </p>
+        </div>
+
+        <div className="chaves">
+          {SERVICOS.map((s) => (
+            <div key={s.chave} className="card">
+              <div className="linha" style={{ marginBottom: 6 }}>
+                <b>{s.nome}</b>
+                {s.opcional && <span className="tag">opcional</span>}
+                <div className="espaco" />
+                {config.chaves[s.chave] ? <span className="tag ok">✓ salva</span> : <span className="tag">sem chave</span>}
+              </div>
+              <div className="fraco">{s.para}</div>
+              <div className="fraco" style={{ marginBottom: 8 }}>
+                {s.gratis} · {link(s.link, 'Pegar chave')}
+              </div>
+              <div className="linha">
+                <input
+                  type="password"
+                  placeholder={config.chaves[s.chave] ? '•••••••• (cole para trocar)' : 'Cole a chave aqui'}
+                  value={valores[s.chave] ?? ''}
+                  onChange={(e) => setValores((v) => ({ ...v, [s.chave]: e.target.value }))}
+                />
+                <button className="btn" disabled={!valores[s.chave]?.trim()} onClick={() => void salvar(s)}>
+                  Salvar
+                </button>
+              </div>
+              {s.chave === 'cloudflare' && (
+                <label className="campo" style={{ marginTop: 8 }}>
+                  <span>ID da conta Cloudflare</span>
+                  <input type="text" defaultValue={config.cloudflareConta} onBlur={(e) => void salvarCfg({ cloudflareConta: e.target.value })} />
+                </label>
+              )}
+              {s.chave === 'elevenlabs' && (
+                <label className="campo" style={{ marginTop: 8 }}>
+                  <span>ID da voz (Voice ID)</span>
+                  <input type="text" defaultValue={config.vozElevenLabs} onBlur={(e) => void salvarCfg({ vozElevenLabs: e.target.value })} />
+                </label>
+              )}
+              <div className="linha" style={{ marginTop: 8 }}>
+                {s.teste && (
+                  <button className="btn peq" disabled={!config.chaves[s.chave]} onClick={() => void testar(s.teste!, s.chave)}>
+                    Testar
+                  </button>
+                )}
+                {config.chaves[s.chave] && (
+                  <button className="btn peq perigo" onClick={() => void salvar(s, true)}>
+                    Remover
+                  </button>
+                )}
+              </div>
+              {resultado[s.chave] && <div style={{ marginTop: 6, fontSize: 12 }}>{resultado[s.chave]}</div>}
+            </div>
+          ))}
+        </div>
+
+        <div className="card">
+          <h3 className="titulo">Escolhas</h3>
+          <div className="chaves" style={{ gap: 10 }}>
+            <label className="campo">
+              <span>IA do chat</span>
+              <select value={config.provedorTexto} onChange={(e) => void salvarCfg({ provedorTexto: e.target.value as Config['provedorTexto'] })}>
+                <option value="gemini">Gemini (pesquisa no Google)</option>
+                <option value="groq">Groq (mais rápido, sem pesquisa)</option>
+              </select>
+            </label>
+            <label className="campo">
+              <span>Modelo do Gemini</span>
+              <input type="text" defaultValue={config.modeloGemini} onBlur={(e) => void salvarCfg({ modeloGemini: e.target.value.trim() || 'gemini-flash-latest' })} />
+            </label>
+            <label className="campo">
+              <span>Modelo do Groq</span>
+              <input type="text" defaultValue={config.modeloGroq} onBlur={(e) => void salvarCfg({ modeloGroq: e.target.value.trim() || 'llama-3.3-70b-versatile' })} />
+            </label>
+            <label className="campo">
+              <span>Imagens</span>
+              <select value={config.provedorImagem} onChange={(e) => void salvarCfg({ provedorImagem: e.target.value as Config['provedorImagem'] })}>
+                <option value="pollinations">Pollinations (grátis, sem chave)</option>
+                <option value="cloudflare">Cloudflare FLUX (grátis com chave)</option>
+                <option value="gemini">Gemini imagem (usa a chave do Gemini)</option>
+              </select>
+            </label>
+            <label className="campo">
+              <span>Voz do locutor</span>
+              <select value={config.provedorVoz} onChange={(e) => void salvarCfg({ provedorVoz: e.target.value as Config['provedorVoz'] })}>
+                <option value="edge">Edge TTS (grátis, ilimitado)</option>
+                <option value="elevenlabs">ElevenLabs (10 mil caracteres/mês grátis)</option>
+              </select>
+            </label>
+            <label className="campo">
+              <span>Placa de vídeo no render</span>
+              <select value={config.encoder} onChange={(e) => void salvarCfg({ encoder: e.target.value as Config['encoder'] })}>
+                <option value="auto">Automático</option>
+                <option value="gpu">NVIDIA (NVENC)</option>
+                <option value="cpu">Processador</option>
+              </select>
+            </label>
+            <label className="campo">
+              <span>País das métricas</span>
+              <input type="text" maxLength={2} defaultValue={config.regiaoYoutube} onBlur={(e) => void salvarCfg({ regiaoYoutube: e.target.value.toUpperCase() || 'BR' })} />
+            </label>
+            <label className="campo">
+              <span>Pasta dos vídeos exportados</span>
+              <input type="text" defaultValue={config.pastaSaida} onBlur={(e) => void salvarCfg({ pastaSaida: e.target.value.trim() })} />
+            </label>
+          </div>
+          <div className="linha" style={{ marginTop: 6 }}>
+            <button className="btn peq" onClick={() => void testar('ffmpeg', 'ffmpeg')}>
+              Testar FFmpeg
+            </button>
+            <span style={{ fontSize: 12 }}>{resultado.ffmpeg}</span>
+            <div className="espaco" />
+            <span className="fraco">HISTORIEI Studio v{versao} · atualiza sozinho</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

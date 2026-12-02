@@ -1,0 +1,719 @@
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Cena, Exportacao, Filtro, Formato, Movimento, PosicaoLegenda, Progresso, Projeto, Transicao } from '../../../shared/types';
+import { VOZES_PT } from '../../../shared/types';
+import { aoProgresso, chamar, novoId, urlMidia } from '../api';
+import { useApp } from '../App';
+import { Player, cenaNoTempo, inicios } from '../Player';
+
+const MOVIMENTOS: Array<[Movimento, string]> = [
+  ['zoom-in', 'Zoom entrando'],
+  ['zoom-out', 'Zoom saindo'],
+  ['pan-esq', 'Panorâmica ←'],
+  ['pan-dir', 'Panorâmica →'],
+  ['sobe', 'Subindo'],
+  ['tremor', 'Câmera na mão'],
+  ['parado', 'Parado'],
+];
+const TRANSICOES: Array<[Transicao, string]> = [
+  ['corte', 'Corte seco'],
+  ['fade', 'Fade'],
+  ['flash', 'Flash branco'],
+];
+const FILTROS: Array<[Filtro, string]> = [
+  ['nenhum', 'Nenhum'],
+  ['cinema', 'Cinema (teal/âmbar)'],
+  ['quente', 'Quente'],
+  ['frio', 'Frio'],
+  ['pb', 'Preto e branco'],
+  ['vintage', 'Vintage'],
+];
+const FONTES = ['Arial Black', 'Impact', 'Segoe UI Black', 'Montserrat', 'Bebas Neue', 'Verdana', 'Georgia', 'Trebuchet MS', 'Comic Sans MS'];
+const ESTILOS: Array<[string, string]> = [
+  ['Documentário', 'cinematic realistic documentary photo, 35mm film, dramatic lighting, light fog, film grain, teal and amber, highly detailed'],
+  ['Anime', 'anime style illustration, vibrant colors, detailed background, studio quality, dramatic lighting'],
+  ['3D cartoon', '3D animated movie style, Pixar-like, soft lighting, expressive characters, vibrant'],
+  ['Desenho', 'hand-drawn 2D cartoon, bold outlines, flat colors, storybook style'],
+  ['Pintura', 'classical oil painting, rich textures, dramatic chiaroscuro, museum quality'],
+  ['Sombrio', 'dark moody horror atmosphere, low key lighting, desaturated, cinematic, eerie fog'],
+  ['Futurista', 'futuristic sci-fi concept art, neon lights, cinematic, ultra detailed'],
+];
+
+type Painel = 'cena' | 'voz' | 'legenda' | 'visual' | 'musica' | 'roteiro';
+
+function dividirTexto(t: string): [string, string] {
+  const frases = t.match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  if (frases.length > 1) {
+    const meio = Math.ceil(frases.length / 2);
+    return [frases.slice(0, meio).join(' '), frases.slice(meio).join(' ')];
+  }
+  const ws = t.split(/\s+/);
+  const m = Math.ceil(ws.length / 2);
+  return [ws.slice(0, m).join(' '), ws.slice(m).join(' ')];
+}
+
+const seg = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+export function Edicao(): React.JSX.Element {
+  const { projeto: p, mudar, tentar, avisar, irPara, config } = useApp();
+  const [selId, setSelId] = useState<string | null>(p.cenas[0]?.id ?? null);
+  const [painel, setPainel] = useState<Painel>('cena');
+  const [tempo, setTempo] = useState(0);
+  const [tocando, setTocando] = useState(false);
+  const [ocupadas, setOcupadas] = useState<Record<string, string>>({});
+  const [lote, setLote] = useState<Progresso | null>(null);
+  const [exportando, setExportando] = useState<Progresso | null>(null);
+  const [zoom, setZoom] = useState(28);
+  const arrastando = useRef<number | null>(null);
+  const cancelarLote = useRef(false);
+
+  const total = p.cenas.reduce((s, c) => s + c.duracao, 0);
+  const ini = inicios(p.cenas);
+  const sel = p.cenas.find((c) => c.id === selId) ?? null;
+  const idxSel = sel ? p.cenas.indexOf(sel) : -1;
+
+  // relógio da prévia
+  useEffect(() => {
+    if (!tocando) return;
+    let ultimo = performance.now();
+    let raf = 0;
+    const passo = (agora: number): void => {
+      const dt = (agora - ultimo) / 1000;
+      ultimo = agora;
+      setTempo((t) => {
+        const n = t + dt;
+        if (n >= total) {
+          setTocando(false);
+          return 0;
+        }
+        return n;
+      });
+      raf = requestAnimationFrame(passo);
+    };
+    raf = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(raf);
+  }, [tocando, total]);
+
+  // a cena tocando fica selecionada
+  useEffect(() => {
+    if (!tocando || !p.cenas.length) return;
+    const { i } = cenaNoTempo(p.cenas, tempo);
+    if (p.cenas[i] && p.cenas[i].id !== selId) setSelId(p.cenas[i].id);
+  }, [tempo, tocando, p.cenas, selId]);
+
+  useEffect(() => aoProgresso(setExportando), []);
+
+  // espaço = play/pause
+  useEffect(() => {
+    const h = (e: KeyboardEvent): void => {
+      const alvo = e.target as HTMLElement;
+      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(alvo.tagName)) {
+        e.preventDefault();
+        setTocando((t) => !t);
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  const mudarCena = (id: string, patch: Partial<Cena>): void => mudar((x) => ({ ...x, cenas: x.cenas.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+  const set = <K extends keyof Projeto>(k: K, v: Projeto[K]): void => mudar((x) => ({ ...x, [k]: v }));
+  const setLeg = (patch: Partial<Projeto['legenda']>): void => mudar((x) => ({ ...x, legenda: { ...x.legenda, ...patch } }));
+
+  function selecionar(c: Cena): void {
+    setSelId(c.id);
+    setTempo(ini[p.cenas.indexOf(c)] + 0.01);
+    setPainel('cena');
+  }
+
+  async function ocupar<T>(id: string, rotulo: string, fn: () => Promise<T>): Promise<T | undefined> {
+    setOcupadas((o) => ({ ...o, [id]: rotulo }));
+    try {
+      return await tentar(fn);
+    } finally {
+      setOcupadas((o) => {
+        const n = { ...o };
+        delete n[id];
+        return n;
+      });
+    }
+  }
+
+  const gerarImagem = (c: Cena): Promise<unknown> =>
+    ocupar(c.id, 'imagem', async () => {
+      const patch = await chamar<Partial<Cena>>('cena.imagem', p, c);
+      mudarCena(c.id, patch);
+    });
+
+  const gerarVoz = (c: Cena): Promise<unknown> =>
+    ocupar(c.id, 'voz', async () => {
+      const patch = await chamar<Partial<Cena>>('cena.voz', p, c);
+      mudarCena(c.id, { ...patch, vozDe: c.texto });
+    });
+
+  async function gerarTudo(soVozes = false): Promise<void> {
+    const pend = p.cenas.flatMap((c) => [
+      ...(!soVozes && !c.midia ? [{ c, tipo: 'imagem' as const }] : []),
+      ...(c.texto.trim() && (soVozes || !c.audio || c.vozDe !== c.texto) ? [{ c, tipo: 'voz' as const }] : []),
+    ]);
+    if (!pend.length) return avisar('Tudo pronto: todas as cenas já têm imagem e voz.', 'ok');
+    cancelarLote.current = false;
+    let erros = 0;
+    for (let k = 0; k < pend.length; k++) {
+      if (cancelarLote.current) break;
+      setLote({ etapa: pend[k].tipo === 'imagem' ? 'Gerando imagens' : 'Gerando vozes', atual: k, total: pend.length });
+      const r = await (pend[k].tipo === 'imagem' ? gerarImagem(pend[k].c) : gerarVoz(pend[k].c));
+      if (r === undefined) erros++;
+      if (erros >= 3) {
+        avisar('Parei depois de 3 erros seguidos. Confira as chaves ou tente mais tarde.', 'erro');
+        break;
+      }
+    }
+    setLote(null);
+    if (!erros) avisar('Imagens e vozes prontas. Dê play para ver a prévia.', 'ok');
+  }
+
+  async function importar(c: Cena): Promise<void> {
+    const r = await tentar(() => chamar<{ arquivo: string; tipo: string; duracao?: number } | null>('importar', p, 'midia'));
+    if (!r) return;
+    mudarCena(c.id, { midia: r.arquivo, midiaTipo: r.tipo === 'video' ? 'video' : 'imagem', ...(r.duracao && !c.audio ? { duracao: Math.round(r.duracao * 10) / 10 } : {}) });
+  }
+
+  async function importarMusica(): Promise<void> {
+    const r = await tentar(() => chamar<{ arquivo: string } | null>('importar', p, 'audio'));
+    if (r) set('musica', r.arquivo);
+  }
+
+  function novaCena(depoisDe = idxSel): void {
+    const c: Cena = { id: novoId(), texto: '', prompt: '', duracao: 4, movimento: 'zoom-in', transicao: 'corte' };
+    mudar((x) => {
+      const cenas = [...x.cenas];
+      cenas.splice(depoisDe + 1, 0, c);
+      return { ...x, cenas };
+    });
+    setSelId(c.id);
+    setPainel('cena');
+  }
+
+  function duplicar(c: Cena): void {
+    const nova = { ...c, id: novoId() };
+    mudar((x) => {
+      const cenas = [...x.cenas];
+      cenas.splice(x.cenas.indexOf(x.cenas.find((y) => y.id === c.id)!) + 1, 0, nova);
+      return { ...x, cenas };
+    });
+    setSelId(nova.id);
+  }
+
+  function dividir(c: Cena): void {
+    const [a, b] = dividirTexto(c.texto);
+    const metade = Math.max(1, Math.round((c.duracao / 2) * 10) / 10);
+    const base = { ...c, audio: undefined, palavras: undefined, vozDe: undefined, duracao: metade };
+    const c1 = { ...base, texto: a };
+    const c2 = { ...base, id: novoId(), texto: b };
+    mudar((x) => ({ ...x, cenas: x.cenas.flatMap((y) => (y.id === c.id ? [c1, c2] : [y])) }));
+    avisar('Cena dividida. Gere a voz das duas partes.', 'info');
+  }
+
+  function mover(c: Cena, d: -1 | 1): void {
+    mudar((x) => {
+      const i = x.cenas.findIndex((y) => y.id === c.id);
+      const j = i + d;
+      if (j < 0 || j >= x.cenas.length) return x;
+      const cenas = [...x.cenas];
+      [cenas[i], cenas[j]] = [cenas[j], cenas[i]];
+      return { ...x, cenas };
+    });
+  }
+
+  function apagar(c: Cena): void {
+    if (!confirm('Apagar esta cena?')) return;
+    const i = p.cenas.indexOf(c);
+    mudar((x) => ({ ...x, cenas: x.cenas.filter((y) => y.id !== c.id) }));
+    setSelId(p.cenas[i + 1]?.id ?? p.cenas[i - 1]?.id ?? null);
+  }
+
+  function soltar(destino: number): void {
+    const origem = arrastando.current;
+    arrastando.current = null;
+    if (origem === null || origem === destino) return;
+    mudar((x) => {
+      const cenas = [...x.cenas];
+      const [c] = cenas.splice(origem, 1);
+      cenas.splice(destino, 0, c);
+      return { ...x, cenas };
+    });
+  }
+
+  async function exportarVideo(): Promise<void> {
+    setTocando(false);
+    setExportando({ etapa: 'Preparando', atual: 0, total: p.cenas.length + 1 });
+    const r = await tentar(() => chamar<Exportacao>('exportar', p));
+    setExportando(null);
+    if (!r) return;
+    mudar((x) => ({ ...x, exportacoes: [r, ...x.exportacoes].slice(0, 20) }));
+    avisar(`Vídeo pronto: ${seg(r.duracao)} · ${r.tamanhoMB} MB`, 'ok');
+    void chamar('mostrarNaPasta', r.arquivo);
+  }
+
+  const faltam = p.cenas.filter((c) => !c.midia).length + p.cenas.filter((c) => c.texto.trim() && (!c.audio || c.vozDe !== c.texto)).length;
+  const larg = (c: Cena): number => Math.max(74, c.duracao * zoom);
+  const posAgulha = (() => {
+    if (!p.cenas.length) return 0;
+    const { i, local } = cenaNoTempo(p.cenas, tempo);
+    let x = 0;
+    for (let k = 0; k < i; k++) x += larg(p.cenas[k]) + 4;
+    return x + (local / p.cenas[i].duracao) * larg(p.cenas[i]);
+  })();
+
+  return (
+    <div className="edit">
+      <div className="edit-barra">
+        <button className="btn" onClick={() => novaCena()}>
+          ＋ Cena
+        </button>
+        <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void gerarTudo()} title="Gera as imagens e as vozes que estão faltando">
+          ✨ Gerar o que falta {faltam > 0 && <span className="tag">{faltam}</span>}
+        </button>
+        {lote && (
+          <>
+            <div className="barra-prog">
+              <div style={{ width: `${(lote.atual / lote.total) * 100}%` }} />
+            </div>
+            <span className="fraco">
+              {lote.etapa} {lote.atual + 1}/{lote.total}
+            </span>
+            <button className="btn peq" onClick={() => (cancelarLote.current = true)}>
+              Parar
+            </button>
+          </>
+        )}
+        <div className="espaco" />
+        <select style={{ width: 150 }} value={p.formato} onChange={(e) => set('formato', e.target.value as Formato)} title="Formato do vídeo">
+          <option value="9:16">9:16 vertical</option>
+          <option value="16:9">16:9 horizontal</option>
+          <option value="1:1">1:1 quadrado</option>
+        </select>
+        <span className="fraco">Duração {seg(total)}</span>
+        {exportando ? (
+          <>
+            <div className="barra-prog">
+              <div style={{ width: `${(exportando.atual / exportando.total) * 100}%` }} />
+            </div>
+            <span className="fraco">{exportando.etapa}</span>
+          </>
+        ) : (
+          <button className="btn prim" disabled={!p.cenas.length} onClick={() => void exportarVideo()}>
+            ⬇ Exportar vídeo
+          </button>
+        )}
+      </div>
+
+      <div className="edit-centro">
+        <div style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+          <Player projeto={p} tempo={tempo} tocando={tocando} />
+        </div>
+        <div className="controles">
+          <button className="btn" onClick={() => setTocando(!tocando)} disabled={!p.cenas.length}>
+            {tocando ? '⏸' : '▶'}
+          </button>
+          <input type="range" min={0} max={Math.max(0.1, total)} step={0.05} value={tempo} onChange={(e) => (setTocando(false), setTempo(Number(e.target.value)))} />
+          <span className="fraco" style={{ width: 80, textAlign: 'right' }}>
+            {seg(tempo)} / {seg(total)}
+          </span>
+        </div>
+      </div>
+
+      <div className="edit-lado">
+        <div className="lado-abas">
+          {(
+            [
+              ['cena', 'Cena'],
+              ['voz', 'Voz'],
+              ['legenda', 'Legenda'],
+              ['visual', 'Visual'],
+              ['musica', 'Música'],
+              ['roteiro', 'Roteiro'],
+            ] as Array<[Painel, string]>
+          ).map(([id, r]) => (
+            <button key={id} className={painel === id ? 'ativa' : ''} onClick={() => setPainel(id)}>
+              {r}
+            </button>
+          ))}
+        </div>
+        <div className="lado-corpo">
+          {painel === 'cena' &&
+            (sel ? (
+              <>
+                <div className="linha" style={{ marginBottom: 10 }}>
+                  <b>Cena {idxSel + 1}</b>
+                  <div className="espaco" />
+                  <button className="btn peq" onClick={() => mover(sel, -1)} disabled={idxSel === 0} title="Mover para a esquerda">
+                    ←
+                  </button>
+                  <button className="btn peq" onClick={() => mover(sel, 1)} disabled={idxSel === p.cenas.length - 1} title="Mover para a direita">
+                    →
+                  </button>
+                  <button className="btn peq" onClick={() => duplicar(sel)} title="Duplicar">
+                    ⧉
+                  </button>
+                  <button className="btn peq" onClick={() => dividir(sel)} title="Dividir em duas">
+                    ✂
+                  </button>
+                  <button className="btn peq perigo" onClick={() => apagar(sel)} title="Apagar">
+                    🗑
+                  </button>
+                </div>
+                <label className="campo">
+                  <span>Fala do locutor</span>
+                  <textarea rows={4} value={sel.texto} onChange={(e) => mudarCena(sel.id, { texto: e.target.value })} />
+                </label>
+                {sel.audio && sel.vozDe !== undefined && sel.vozDe !== sel.texto && <div className="aviso">A fala mudou. Gere a voz de novo.</div>}
+                <div className="linha wrap" style={{ marginBottom: 12 }}>
+                  <button className="btn" disabled={!!ocupadas[sel.id] || !sel.texto.trim()} onClick={() => void gerarVoz(sel)}>
+                    {ocupadas[sel.id] === 'voz' ? '⏳ Gerando…' : sel.audio ? '🎙 Refazer voz' : '🎙 Gerar voz'}
+                  </button>
+                  {sel.midiaTipo === 'video' && (
+                    <button className="btn" disabled={!!ocupadas[sel.id] || !config.chaves.groq} title={config.chaves.groq ? 'Usa o áudio do vídeo como fala e legenda' : 'Precisa da chave do Groq'} onClick={() => void ocupar(sel.id, 'transcrever', async () => mudarCena(sel.id, await chamar<Partial<Cena>>('cena.transcrever', sel)))}>
+                      📝 Transcrever vídeo
+                    </button>
+                  )}
+                </div>
+                <label className="campo">
+                  <span>Prompt da imagem (o estilo da aba Visual é somado)</span>
+                  <textarea rows={4} value={sel.prompt} onChange={(e) => mudarCena(sel.id, { prompt: e.target.value })} />
+                </label>
+                <div className="linha wrap" style={{ marginBottom: 12 }}>
+                  <button className="btn" disabled={!!ocupadas[sel.id]} onClick={() => void gerarImagem(sel)}>
+                    {ocupadas[sel.id] === 'imagem' ? '⏳ Gerando…' : sel.midia ? '🎨 Outra imagem' : '🎨 Gerar imagem'}
+                  </button>
+                  <button className="btn" onClick={() => void importar(sel)}>
+                    📁 Importar foto/vídeo
+                  </button>
+                </div>
+                <div className="grade2">
+                  <label className="campo">
+                    <span>Duração (s)</span>
+                    <input type="number" min={0.5} step={0.1} value={sel.duracao} onChange={(e) => mudarCena(sel.id, { duracao: Math.max(0.5, Number(e.target.value) || 0.5) })} />
+                  </label>
+                  <label className="campo">
+                    <span>Movimento</span>
+                    <select value={sel.movimento} onChange={(e) => mudarCena(sel.id, { movimento: e.target.value as Movimento })}>
+                      {MOVIMENTOS.map(([v, r]) => (
+                        <option key={v} value={v}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="campo">
+                    <span>Entrada da cena</span>
+                    <select value={sel.transicao} onChange={(e) => mudarCena(sel.id, { transicao: e.target.value as Transicao })}>
+                      {TRANSICOES.map(([v, r]) => (
+                        <option key={v} value={v}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="campo">
+                    <span>Carimbo (data/local)</span>
+                    <input type="text" value={sel.carimbo ?? ''} placeholder="ex.: 14 ABR 1912 · ATLÂNTICO" onChange={(e) => mudarCena(sel.id, { carimbo: e.target.value })} />
+                  </label>
+                </div>
+                {sel.midiaTipo === 'video' && (
+                  <label className="campo">
+                    <span>Som original do vídeo: {Math.round((sel.volumeVideo ?? 0) * 100)}% (deixe 0% se o vídeo não tiver som)</span>
+                    <input type="range" min={0} max={1} step={0.05} value={sel.volumeVideo ?? 0} onChange={(e) => mudarCena(sel.id, { volumeVideo: Number(e.target.value) })} />
+                  </label>
+                )}
+                {sel.audio && (
+                  <button className="btn peq" onClick={() => mudarCena(sel.id, { audio: undefined, palavras: undefined, vozDe: undefined })}>
+                    Remover voz desta cena
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="fraco">Escolha uma cena na linha do tempo ou crie no Chat.</p>
+            ))}
+
+          {painel === 'voz' && (
+            <>
+              <p className="fraco">
+                Provedor: <b>{config.provedorVoz === 'elevenlabs' ? 'ElevenLabs' : 'Edge TTS (grátis, ilimitado)'}</b>. Troque na aba Chaves.
+              </p>
+              {config.provedorVoz !== 'elevenlabs' && (
+                <label className="campo">
+                  <span>Locutor</span>
+                  <select value={p.voz} onChange={(e) => set('voz', e.target.value)}>
+                    {VOZES_PT.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="campo">
+                <span>Velocidade: {p.velocidade > 0 ? '+' : ''}{p.velocidade}%</span>
+                <input type="range" min={-40} max={40} step={1} value={p.velocidade} onChange={(e) => set('velocidade', Number(e.target.value))} />
+              </label>
+              <label className="campo">
+                <span>Tom: {p.tom > 0 ? '+' : ''}{p.tom} Hz</span>
+                <input type="range" min={-20} max={20} step={1} value={p.tom} onChange={(e) => set('tom', Number(e.target.value))} />
+              </label>
+              <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void gerarTudo(true)}>
+                🎙 Refazer todas as vozes
+              </button>
+              <p className="fraco">A duração de cada cena se ajusta sozinha ao tamanho da fala.</p>
+            </>
+          )}
+
+          {painel === 'legenda' && (
+            <>
+              <label className="linha" style={{ marginBottom: 10 }}>
+                <input type="checkbox" checked={p.legenda.ativa} onChange={(e) => setLeg({ ativa: e.target.checked })} /> Mostrar legenda palavra por palavra
+              </label>
+              <label className="campo">
+                <span>Fonte</span>
+                <select value={p.legenda.fonte} onChange={(e) => setLeg({ fonte: e.target.value })}>
+                  {FONTES.map((f) => (
+                    <option key={f} value={f} style={{ fontFamily: f }}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="campo">
+                <span>Tamanho: {p.legenda.tamanho}</span>
+                <input type="range" min={36} max={140} value={p.legenda.tamanho} onChange={(e) => setLeg({ tamanho: Number(e.target.value) })} />
+              </label>
+              <div className="grade2">
+                <label className="campo">
+                  <span>Cor</span>
+                  <input type="color" value={p.legenda.cor} onChange={(e) => setLeg({ cor: e.target.value })} />
+                </label>
+                <label className="campo">
+                  <span>Palavra falada</span>
+                  <input type="color" value={p.legenda.destaque} onChange={(e) => setLeg({ destaque: e.target.value })} />
+                </label>
+                <label className="campo">
+                  <span>Contorno</span>
+                  <input type="color" value={p.legenda.contorno} onChange={(e) => setLeg({ contorno: e.target.value })} />
+                </label>
+                <label className="campo">
+                  <span>Espessura: {p.legenda.espessura}</span>
+                  <input type="range" min={0} max={12} value={p.legenda.espessura} onChange={(e) => setLeg({ espessura: Number(e.target.value) })} />
+                </label>
+                <label className="campo">
+                  <span>Posição</span>
+                  <select value={p.legenda.posicao} onChange={(e) => setLeg({ posicao: e.target.value as PosicaoLegenda })}>
+                    <option value="cima">Em cima</option>
+                    <option value="meio">No meio</option>
+                    <option value="baixo">Embaixo</option>
+                  </select>
+                </label>
+                <label className="campo">
+                  <span>Palavras por vez</span>
+                  <input type="number" min={1} max={8} value={p.legenda.palavrasPorLinha} onChange={(e) => setLeg({ palavrasPorLinha: Math.max(1, Number(e.target.value) || 1) })} />
+                </label>
+              </div>
+              <label className="linha">
+                <input type="checkbox" checked={p.legenda.maiusculas} onChange={(e) => setLeg({ maiusculas: e.target.checked })} /> LETRAS MAIÚSCULAS
+              </label>
+            </>
+          )}
+
+          {painel === 'visual' && (
+            <>
+              <label className="campo">
+                <span>Estilo das imagens (somado a todos os prompts)</span>
+                <div className="chips">
+                  {ESTILOS.map(([n, v]) => (
+                    <button key={n} className={`chip ${p.estiloVisual === v ? 'ativa' : ''}`} onClick={() => set('estiloVisual', v)}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                <textarea rows={3} value={p.estiloVisual} onChange={(e) => set('estiloVisual', e.target.value)} />
+              </label>
+              <label className="campo">
+                <span>Filtro de cor</span>
+                <select value={p.filtro} onChange={(e) => set('filtro', e.target.value as Filtro)}>
+                  {FILTROS.map(([v, r]) => (
+                    <option key={v} value={v}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="campo">
+                <span>Granulado de filme: {p.grao}</span>
+                <input type="range" min={0} max={30} value={p.grao} onChange={(e) => set('grao', Number(e.target.value))} />
+              </label>
+              <label className="linha" style={{ marginBottom: 12 }}>
+                <input type="checkbox" checked={p.vinheta} onChange={(e) => set('vinheta', e.target.checked)} /> Vinheta (bordas escuras)
+              </label>
+              <hr />
+              <div className="fraco" style={{ marginBottom: 6 }}>
+                Aplicar em todas as cenas
+              </div>
+              <div className="grade2">
+                <select defaultValue="" onChange={(e) => e.target.value && mudar((x) => ({ ...x, cenas: x.cenas.map((c) => ({ ...c, movimento: e.target.value as Movimento })) }))}>
+                  <option value="">Movimento…</option>
+                  {MOVIMENTOS.map(([v, r]) => (
+                    <option key={v} value={v}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <select defaultValue="" onChange={(e) => e.target.value && mudar((x) => ({ ...x, cenas: x.cenas.map((c) => ({ ...c, transicao: e.target.value as Transicao })) }))}>
+                  <option value="">Entrada…</option>
+                  {TRANSICOES.map(([v, r]) => (
+                    <option key={v} value={v}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button className="btn" style={{ marginTop: 10 }} onClick={() => mudar((x) => ({ ...x, cenas: x.cenas.map((c, i) => ({ ...c, movimento: (['zoom-in', 'pan-dir', 'zoom-out', 'pan-esq', 'sobe', 'tremor'] as Movimento[])[i % 6] })) }))}>
+                🎲 Variar movimentos
+              </button>
+            </>
+          )}
+
+          {painel === 'musica' && (
+            <>
+              {p.musica ? (
+                <p>
+                  🎵 {p.musica.split(/[\\/]/).pop()}{' '}
+                  <button className="btn peq" onClick={() => set('musica', undefined)}>
+                    Remover
+                  </button>
+                </p>
+              ) : (
+                <p className="fraco">Sem música de fundo.</p>
+              )}
+              <button className="btn" onClick={() => void importarMusica()} style={{ marginBottom: 12 }}>
+                📁 Escolher música
+              </button>
+              <label className="campo">
+                <span>Volume: {Math.round(p.volumeMusica * 100)}%</span>
+                <input type="range" min={0} max={1} step={0.01} value={p.volumeMusica} onChange={(e) => set('volumeMusica', Number(e.target.value))} />
+              </label>
+              <label className="linha">
+                <input type="checkbox" checked={p.abaixarMusicaNaFala} onChange={(e) => set('abaixarMusicaNaFala', e.target.checked)} /> Abaixar a música quando o locutor fala
+              </label>
+              <p className="fraco">
+                Músicas grátis sem direitos autorais:{' '}
+                <a href="#" onClick={(e) => (e.preventDefault(), void chamar('abrirLink', 'https://pixabay.com/music/'))}>
+                  Pixabay Music
+                </a>{' '}
+                e{' '}
+                <a href="#" onClick={(e) => (e.preventDefault(), void chamar('abrirLink', 'https://www.youtube.com/audiolibrary'))}>
+                  Biblioteca de Áudio do YouTube
+                </a>
+                . O volume final é normalizado para −14 LUFS (padrão das redes).
+              </p>
+            </>
+          )}
+
+          {painel === 'roteiro' && (
+            <>
+              <label className="campo">
+                <span>Roteiro</span>
+                <textarea rows={8} value={p.roteiro} onChange={(e) => set('roteiro', e.target.value)} />
+              </label>
+              <label className="campo">
+                <span>Skills necessárias (uma por linha)</span>
+                <textarea rows={6} value={p.skills.join('\n')} onChange={(e) => set('skills', e.target.value.split('\n'))} />
+              </label>
+              <button
+                className="btn"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(p.cenas.map((c, i) => `Cena ${i + 1} (${c.duracao}s)\nFala: ${c.texto}\nPrompt: ${[c.prompt, p.estiloVisual].filter(Boolean).join(', ')}`).join('\n\n'))
+                    .then(() => avisar('Prompts copiados.', 'ok'))
+                }
+              >
+                📋 Copiar todos os prompts
+              </button>
+              <hr />
+              <div className="fraco" style={{ marginBottom: 6 }}>
+                Vídeos exportados
+              </div>
+              {p.exportacoes.length ? (
+                p.exportacoes.map((x) => (
+                  <div key={x.arquivo + x.em} className="linha" style={{ marginBottom: 6 }}>
+                    <span style={{ flex: 1, fontSize: 12 }}>
+                      {new Date(x.em).toLocaleString('pt-BR')} · {seg(x.duracao)} · {x.tamanhoMB} MB
+                    </span>
+                    <button className="btn peq" onClick={() => void chamar('abrirArquivo', x.arquivo)}>
+                      ▶
+                    </button>
+                    <button className="btn peq" onClick={() => void chamar('mostrarNaPasta', x.arquivo)}>
+                      📂
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="fraco">Nenhum ainda.</p>
+              )}
+              {p.exportacoes.length > 0 && (
+                <button className="btn prim" onClick={() => irPara('postar')}>
+                  🚀 Ir para Postar
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="timeline">
+        <div className="linha" style={{ marginBottom: 6 }}>
+          <span className="fraco">Linha do tempo · arraste para reordenar · espaço = play</span>
+          <div className="espaco" />
+          <span className="fraco">Zoom</span>
+          <input type="range" min={12} max={90} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} style={{ width: 120 }} />
+        </div>
+        <div style={{ position: 'relative' }}>
+          <div className="trilha">
+            {p.cenas.map((c, i) => (
+              <div
+                key={c.id}
+                className={`clip ${c.id === selId ? 'sel' : ''}`}
+                style={{ width: larg(c) }}
+                draggable
+                onDragStart={() => (arrastando.current = i)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => soltar(i)}
+                onClick={() => selecionar(c)}
+                title={c.texto}
+              >
+                {c.midia && (c.midiaTipo === 'video' ? <video src={urlMidia(c.midia)} muted /> : <img src={urlMidia(c.midia)} alt="" />)}
+                <span className="falta">
+                  {ocupadas[c.id] ? '⏳' : ''}
+                  {!c.midia ? '🖼' : ''}
+                  {c.texto.trim() && !c.audio ? '🎙' : ''}
+                </span>
+                <div className="info">
+                  <span>{i + 1}</span>
+                  <span>{c.duracao.toFixed(1)}s</span>
+                </div>
+              </div>
+            ))}
+            <button className="btn" style={{ minWidth: 60 }} onClick={() => novaCena(p.cenas.length - 1)} title="Nova cena no fim">
+              ＋
+            </button>
+          </div>
+          {p.cenas.length > 0 && <div className="agulha" style={{ left: posAgulha }} />}
+          {p.musica && (
+            <div className="trilha-musica" style={{ width: p.cenas.reduce((s, c) => s + larg(c) + 4, 0) }}>
+              🎵 música {Math.round(p.volumeMusica * 100)}%
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

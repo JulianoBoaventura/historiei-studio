@@ -1,0 +1,28 @@
+appId: com.historiei.studio
+productName: HISTORIEI Studio
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - resources/icon.png
+  - package.json
+  - '!**/*.map'
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  shortcutName: HISTORIEI Studio
+  deleteAppDataOnUninstall: false
+  artifactName: HISTORIEI-Studio-Setup.${ext}
+publish:
+  provider: github
+  owner: JulianoBoaventura
+  repo: historiei-studio
+  releaseType: release

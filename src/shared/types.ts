@@ -1,0 +1,168 @@
+// Tipos compartilhados entre o processo principal e a interface.
+
+export type Formato = '9:16' | '16:9' | '1:1';
+export type Movimento = 'zoom-in' | 'zoom-out' | 'pan-esq' | 'pan-dir' | 'sobe' | 'tremor' | 'parado';
+export type Transicao = 'corte' | 'fade' | 'flash';
+export type Filtro = 'nenhum' | 'cinema' | 'quente' | 'frio' | 'pb' | 'vintage';
+export type PosicaoLegenda = 'baixo' | 'meio' | 'cima';
+
+export interface Palavra {
+  t: string; // texto
+  s: number; // início em segundos (relativo à cena)
+  e: number; // fim em segundos
+}
+
+export interface Cena {
+  id: string;
+  texto: string; // fala do locutor
+  prompt: string; // prompt da imagem
+  midia?: string; // caminho da imagem ou vídeo (absoluto)
+  midiaTipo?: 'imagem' | 'video';
+  audio?: string; // narração desta cena
+  palavras?: Palavra[]; // tempos de cada palavra (para a legenda)
+  vozDe?: string; // texto usado na última narração gerada
+  duracao: number; // segundos
+  movimento: Movimento;
+  carimbo?: string; // texto de carimbo (data/local)
+  transicao: Transicao;
+  volumeVideo?: number; // 0..1, para cenas com vídeo que tem som
+}
+
+export interface EstiloLegenda {
+  ativa: boolean;
+  fonte: string;
+  tamanho: number; // em px na altura 1920
+  cor: string; // #rrggbb
+  destaque: string; // cor da palavra falada
+  contorno: string;
+  espessura: number;
+  posicao: PosicaoLegenda;
+  palavrasPorLinha: number;
+  maiusculas: boolean;
+}
+
+export interface Projeto {
+  id: string;
+  nome: string;
+  nicho: string;
+  criadoEm: string;
+  atualizadoEm: string;
+  formato: Formato;
+  voz: string; // ex.: pt-BR-AntonioNeural
+  velocidade: number; // -50..+50 (%)
+  tom: number; // -20..+20 (Hz)
+  cenas: Cena[];
+  musica?: string;
+  volumeMusica: number; // 0..1
+  abaixarMusicaNaFala: boolean;
+  legenda: EstiloLegenda;
+  filtro: Filtro;
+  grao: number; // 0..30
+  vinheta: boolean;
+  estiloVisual: string; // sufixo aplicado a todos os prompts de imagem
+  roteiro: string;
+  skills: string[];
+  legendaPost: string;
+  hashtags: string[];
+  chat: MensagemChat[];
+  exportacoes: Exportacao[];
+  posts: Post[];
+}
+
+export interface MensagemChat {
+  papel: 'user' | 'ia';
+  texto: string;
+  em: string;
+  metricas?: VideoMetrica[];
+}
+
+export interface VideoMetrica {
+  titulo: string;
+  canal: string;
+  url: string;
+  views: number;
+  likes: number;
+  comentarios: number;
+  diasNoAr: number;
+  viewsPorDia: number;
+  duracaoSeg: number;
+  thumb: string;
+}
+
+export interface Exportacao {
+  arquivo: string;
+  em: string;
+  duracao: number;
+  tamanhoMB: number;
+}
+
+export interface Post {
+  id: string; // id remoto na Zernio
+  em: string;
+  status: string;
+  agendadoPara?: string;
+  redes: string[];
+  erro?: string;
+}
+
+export interface ContaZernio {
+  id: string;
+  plataforma: string;
+  usuario: string;
+}
+
+export interface Config {
+  provedorTexto: 'gemini' | 'groq';
+  modeloGemini: string;
+  modeloGroq: string;
+  provedorImagem: 'pollinations' | 'cloudflare' | 'gemini';
+  modeloPollinations: string;
+  provedorVoz: 'edge' | 'elevenlabs';
+  vozElevenLabs: string;
+  cloudflareConta: string;
+  regiaoYoutube: string;
+  encoder: 'auto' | 'gpu' | 'cpu';
+  pastaSaida: string;
+  /** quais chaves estão salvas (os valores nunca vão para a interface) */
+  chaves: Record<NomeChave, boolean>;
+}
+
+export type NomeChave = 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio';
+
+export interface Progresso {
+  etapa: string;
+  atual: number;
+  total: number;
+}
+
+export interface Resumo {
+  id: string;
+  nome: string;
+  atualizadoEm: string;
+  cenas: number;
+}
+
+/** Resposta estruturada pedida à IA quando o usuário manda o roteiro para a edição. */
+export interface PlanoVideo {
+  titulo: string;
+  roteiro: string;
+  estiloVisual: string;
+  cenas: Array<{ texto: string; prompt: string; movimento?: Movimento; carimbo?: string }>;
+  skills: string[];
+  legendaPost: string;
+  hashtags: string[];
+}
+
+export const VOZES_PT = [
+  { id: 'pt-BR-AntonioNeural', nome: 'Antonio (masculina)' },
+  { id: 'pt-BR-FranciscaNeural', nome: 'Francisca (feminina)' },
+  { id: 'pt-BR-ThalitaMultilingualNeural', nome: 'Thalita (feminina, multilíngue)' },
+  { id: 'pt-PT-DuarteNeural', nome: 'Duarte (Portugal)' },
+  { id: 'pt-PT-RaquelNeural', nome: 'Raquel (Portugal)' },
+];
+
+export const DIMENSOES: Record<Formato, [number, number]> = {
+  '9:16': [1080, 1920],
+  '16:9': [1920, 1080],
+  '1:1': [1080, 1080],
+};

@@ -1,0 +1,111 @@
+name: Release
+
+# Publica o instalador no GitHub Releases. Duas formas:
+#
+# 1) Automática pelo main: quando a versão do package.json chega ao main e ainda não
+#    existe a tag vX.Y.Z, o instalador é gerado e a release é PUBLICADA (canal Stable).
+#    Mesclar no main é o passo de aprovação; nada sai sem uma versão nova no package.json.
+#
+# 2) Por tag (manual):
+#    v1.2.3            -> rascunho de release (canal Stable; publique no GitHub)
+#    v1.2.3-beta.1     -> canal Beta (pré-release)
+#    v1.2.3-alpha.1    -> canal Development (pré-release)
+#
+# O electron-updater do app lê o canal escolhido em Configurações > Atualizações.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  verificar:
+    name: Versão nova?
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.v.outputs.publicar }}
+      versao: ${{ steps.v.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            test "v$V" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME diferente de package.json ($V)"; exit 1; }
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$V" == *-* ]]; then
+            echo "Versão de pré-lançamento ($V) só sai por tag. Nada a publicar."
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+          elif ! gh release view "v$V" >/dev/null 2>&1; then
+            echo "Versão nova $V no main: será publicada."
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$V" --json assets --jq '.assets[].name' | grep -qx latest.yml; then
+            echo "A versão $V já foi lançada e está completa. Nada a publicar."
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "A release v$V existe mas está sem latest.yml (atualização automática não funcionaria): será completada."
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: verificar
+    if: needs.verificar.outputs.publicar == 'true'
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSAO: ${{ needs.verificar.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build do instalador
+        shell: bash
+        run: |
+          npm run build
+          npx electron-builder --win --publish never
+          ls -la release
+      - name: Publicação no GitHub Releases
+        # O próprio gh cria a release e a tag numa chamada só. (O --publish do electron-builder
+        # envia os arquivos em paralelo e, sem tag prévia, a segunda criação falhava com 422,
+        # deixando a release sem latest.yml.)
+        shell: bash
+        run: |
+          TAG="v$VERSAO"
+          shopt -s nullglob
+          FILES=()
+          for f in release/HISTORIEI-Studio-Setup.exe release/HISTORIEI-Studio-Setup.exe.blockmap release/*.yml; do
+            [[ "$(basename "$f")" == builder-debug.yml ]] || FILES+=("$f")
+          done
+          printf 'Enviando: %s\n' "${FILES[@]}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            NOTAS="Novidades em https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/CHANGELOG.md"
+            if [[ "$GITHUB_REF_TYPE" == "branch" ]]; then
+              gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "HISTORIEI Studio $VERSAO" --notes "$NOTAS"
+            elif [[ "$TAG" == *-* ]]; then
+              gh release create "$TAG" "${FILES[@]}" --verify-tag --prerelease --title "HISTORIEI Studio $VERSAO" --notes "$NOTAS"
+            else
+              gh release create "$TAG" "${FILES[@]}" --verify-tag --draft --title "HISTORIEI Studio $VERSAO" --notes "$NOTAS"
+            fi
+          fi
+      - name: Instalador como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: HISTORIEI-Studio-Setup-${{ needs.verificar.outputs.versao }}
+          path: |
+            release/HISTORIEI-Studio-Setup.exe
+            release/HISTORIEI-Studio-Setup.exe.blockmap
+            release/*.yml

@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEncryptionAvailable: () => false } }));
+import { corAss, gerarAss } from '../src/main/legenda';
+import { movimentoFiltro, quadros } from '../src/main/render';
+import { palavrasDoEdge, distribuir } from '../src/main/media';
+import { extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { montarLegenda } from '../src/main/zernio';
+import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
+
+const est = { ativa: true, fonte: 'Arial Black', tamanho: 78, cor: '#FFFFFF', destaque: '#FFD400', contorno: '#000000', espessura: 5, posicao: 'meio' as const, palavrasPorLinha: 2, maiusculas: true };
+
+describe('legenda', () => {
+  it('converte cor para o formato do ASS', () => expect(corAss('#FFD400')).toBe('&H0000D4FF'));
+  it('gera uma linha por palavra, com a falada em destaque e tempo somado entre cenas', () => {
+    const ass = gerarAss(
+      [
+        { duracao: 2, palavras: [{ t: 'olá', s: 0, e: 0.5 }, { t: 'mundo', s: 0.5, e: 1 }] },
+        { duracao: 2, palavras: [{ t: 'fim', s: 0.2, e: 0.8 }], carimbo: '1912' },
+      ],
+      est,
+      1080,
+      1920,
+    );
+    const d = ass.split('\n').filter((l) => l.startsWith('Dialogue: 1'));
+    expect(d).toHaveLength(3);
+    expect(d[0]).toContain('0:00:00.00,0:00:00.50');
+    expect(d[0]).toContain('OLÁ');
+    expect(d[2]).toContain('0:00:02.20');
+    expect(ass).toContain('Carimbo,,0,0,0,,1912');
+  });
+});
+
+describe('render', () => {
+  it('quadros e movimento', () => {
+    expect(quadros(2)).toBe(60);
+    expect(movimentoFiltro('zoom-in', 60, 1080, 1920)).toContain('zoompan');
+    expect(movimentoFiltro('pan-dir', 60, 1080, 1920)).toContain('s=1080x1920');
+  });
+});
+
+describe('voz', () => {
+  it('lê tempos de palavra do Edge', () => {
+    const p = palavrasDoEdge({ Metadata: [{ Type: 'WordBoundary', Data: { Offset: 1e7, Duration: 5e6, text: { Text: 'Olá' } } }] });
+    expect(p).toEqual([{ t: 'Olá', s: 1, e: 1.5 }]);
+  });
+  it('distribui palavras sem tempos', () => expect(distribuir('a b', 2)[1]).toEqual({ t: 'b', s: 1, e: 2 }));
+});
+
+describe('ia', () => {
+  it('extrai JSON mesmo com cercas de código', () => expect(extrairJson('```json\n{"a":1}\n```')).toEqual({ a: 1 }));
+  it('normaliza o plano e rejeita sem cenas', () => {
+    const p = normalizarPlano({ titulo: 'T', cenas: [{ texto: 'x', prompt: 'y', movimento: 'voar' }] });
+    expect(p.cenas[0].movimento).toBe('zoom-in');
+    expect(() => normalizarPlano({ cenas: [] })).toThrow();
+  });
+  it('tabela compacta das métricas', () => {
+    expect(tabelaCompacta([])).toBe('');
+    expect(tabelaCompacta([{ titulo: 'v', canal: 'c', url: '', views: 10, likes: 1, comentarios: 0, diasNoAr: 2, viewsPorDia: 5, duracaoSeg: 30, thumb: '' }])).toContain('5/dia');
+  });
+});
+
+describe('postagem e prévia', () => {
+  it('legenda com hashtags', () => expect(montarLegenda('Oi', ['a', '#b'])).toBe('Oi\n\n#a #b'));
+  it('acha a cena e a palavra no tempo', () => {
+    const cenas = [{ duracao: 2 }, { duracao: 3 }] as never;
+    expect(cenaNoTempo(cenas, 2.5)).toEqual({ i: 1, local: 0.5 });
+    const l = legendaNoTempo([{ t: 'a', s: 0, e: 0.4 }, { t: 'b', s: 0.4, e: 0.8 }, { t: 'c', s: 0.8, e: 1 }], 2, 0.5, 2);
+    expect(l).toEqual({ grupo: ['a', 'b'], ativa: 1 });
+  });
+});
