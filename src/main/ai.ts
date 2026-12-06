@@ -1,6 +1,7 @@
 // Chat com IA (Gemini grátis com busca no Google, ou Groq) e pesquisa de métricas no YouTube.
 import type { MensagemChat, PlanoVideo, VideoMetrica } from '../shared/types';
-import { exigirChave, lerConfig } from './store';
+import { exigirChave, lerConfig, salvarConfig } from './store';
+import { erroDeModelo, escolherModeloGroq } from '../shared/groq';
 
 export const SISTEMA = `Você é um estrategista de vídeos curtos virais (TikTok, Reels, Shorts) que fala português do Brasil de forma simples e direta.
 Quando o usuário citar um nicho ou tema, responda em Markdown com estas seções, sem enrolação:
@@ -28,7 +29,7 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
       /* texto puro */
     }
     if (r.status === 429) msg = 'Limite grátis atingido por agora. Espere um minuto ou troque o provedor na aba Chaves. ' + msg;
-    throw new Error(`Erro ${r.status}: ${msg}`);
+    throw Object.assign(new Error(`Erro ${r.status}: ${msg}`), { status: r.status, detalhe: msg });
   }
   return JSON.parse(txt);
 }
@@ -54,19 +55,42 @@ async function gemini(sistema: string, msgs: Msg[], opcoes: { busca?: boolean; j
   return { texto, fontes };
 }
 
-async function groq(sistema: string, msgs: Msg[], opcoes: { json?: boolean }): Promise<{ texto: string; fontes: string[] }> {
-  const cfg = lerConfig();
+/** Lista os modelos que a chave do Groq pode usar agora. */
+export async function modelosGroq(): Promise<string[]> {
   const key = exigirChave('groq', 'Groq');
-  const d = await postJson(
-    'https://api.groq.com/openai/v1/chat/completions',
-    {
-      model: cfg.modeloGroq,
-      messages: [{ role: 'system', content: sistema }, ...msgs.map((m) => ({ role: m.papel === 'ia' ? 'assistant' : 'user', content: m.texto }))],
-      temperature: 0.8,
-      ...(opcoes.json ? { response_format: { type: 'json_object' } } : {}),
-    },
-    { Authorization: `Bearer ${key}` },
-  );
+  const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+  if (!r.ok) throw new Error(`Groq: não consegui listar os modelos (erro ${r.status}).`);
+  const d = await r.json();
+  return (d.data ?? []).filter((m: { active?: boolean }) => m.active !== false).map((m: { id: string }) => m.id);
+}
+
+async function groq(sistema: string, msgs: Msg[], opcoes: { json?: boolean }): Promise<{ texto: string; fontes: string[] }> {
+  const key = exigirChave('groq', 'Groq');
+  const pedir = (model: string): Promise<any> =>
+    postJson(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        model,
+        messages: [{ role: 'system', content: sistema }, ...msgs.map((m) => ({ role: m.papel === 'ia' ? 'assistant' : 'user', content: m.texto }))],
+        temperature: 0.8,
+        ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low', include_reasoning: false } : {}),
+        ...(opcoes.json ? { response_format: { type: 'json_object' } } : {}),
+      },
+      { Authorization: `Bearer ${key}` },
+    );
+  const modelo = lerConfig().modeloGroq;
+  let d: any;
+  try {
+    d = await pedir(modelo);
+  } catch (e) {
+    const err = e as { status?: number; detalhe?: string };
+    if (!err.status || !erroDeModelo(err.status, err.detalhe ?? '')) throw e;
+    // O Groq desligou o modelo: escolhe sozinho outro da lista atual e guarda para as próximas vezes.
+    const novo = escolherModeloGroq((await modelosGroq()).filter((id) => id !== modelo));
+    if (!novo) throw e;
+    d = await pedir(novo);
+    salvarConfig({ modeloGroq: novo });
+  }
   return { texto: d.choices?.[0]?.message?.content ?? '', fontes: [] };
 }
 
@@ -186,8 +210,9 @@ export async function gerarPlano(historico: MensagemChat[]): Promise<PlanoVideo>
   return normalizarPlano(extrairJson(texto));
 }
 
-export async function testarTexto(): Promise<string> {
-  const fn = provedor();
+export async function testarTexto(qual?: 'gemini' | 'groq'): Promise<string> {
+  const fn = qual === 'groq' ? groq : qual === 'gemini' ? gemini : provedor();
   const { texto } = await fn('Responda só "ok".', [{ papel: 'user', texto: 'teste' }], {});
-  return `IA respondeu: ${texto.slice(0, 40)}`;
+  const extra = qual === 'groq' ? ` (modelo ${lerConfig().modeloGroq})` : '';
+  return `IA respondeu: ${texto.slice(0, 40)}${extra}`;
 }

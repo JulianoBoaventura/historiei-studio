@@ -158,19 +158,26 @@ export function Edicao(): React.JSX.Element {
     ]);
     if (!pend.length) return avisar('Tudo pronto: todas as cenas já têm imagem e voz.', 'ok');
     cancelarLote.current = false;
+    const lento = config.provedorImagem === 'pollinations' && !config.chaves.pollinations;
     let erros = 0;
+    let seguidos = 0;
     for (let k = 0; k < pend.length; k++) {
       if (cancelarLote.current) break;
-      setLote({ etapa: pend[k].tipo === 'imagem' ? 'Gerando imagens' : 'Gerando vozes', atual: k, total: pend.length });
+      const etapa = pend[k].tipo === 'imagem' ? (lento ? 'Gerando imagens (grátis: 1 a cada 45 s)' : 'Gerando imagens') : 'Gerando vozes';
+      setLote({ etapa, atual: k, total: pend.length });
       const r = await (pend[k].tipo === 'imagem' ? gerarImagem(pend[k].c) : gerarVoz(pend[k].c));
-      if (r === undefined) erros++;
-      if (erros >= 3) {
+      if (r === undefined) {
+        erros++;
+        seguidos++;
+      } else seguidos = 0;
+      if (seguidos >= 3) {
         avisar('Parei depois de 3 erros seguidos. Confira as chaves ou tente mais tarde.', 'erro');
         break;
       }
     }
     setLote(null);
     if (!erros) avisar('Imagens e vozes prontas. Dê play para ver a prévia.', 'ok');
+    else if (seguidos < 3) avisar(`${erros} item(ns) falharam. Clique em "Gerar o que falta" de novo para tentar só os que faltam.`, 'erro');
   }
 
   async function importar(c: Cena): Promise<void> {

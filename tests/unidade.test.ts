@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEncryptionAvailable: () => false } }));
 import { corAss, gerarAss } from '../src/main/legenda';
 import { movimentoFiltro, quadros } from '../src/main/render';
-import { palavrasDoEdge, distribuir } from '../src/main/media';
+import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
 import { extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
 import { montarLegenda } from '../src/main/zernio';
 import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
+import { MODELO_GROQ_PADRAO, erroDeModelo, escolherModeloGroq, modeloGroqAtual } from '../src/shared/groq';
 
 const est = { ativa: true, fonte: 'Arial Black', tamanho: 78, cor: '#FFFFFF', destaque: '#FFD400', contorno: '#000000', espessura: 5, posicao: 'meio' as const, palavrasPorLinha: 2, maiusculas: true };
 
@@ -66,5 +67,34 @@ describe('postagem e prévia', () => {
     expect(cenaNoTempo(cenas, 2.5)).toEqual({ i: 1, local: 0.5 });
     const l = legendaNoTempo([{ t: 'a', s: 0, e: 0.4 }, { t: 'b', s: 0.4, e: 0.8 }, { t: 'c', s: 0.8, e: 1 }], 2, 0.5, 2);
     expect(l).toEqual({ grupo: ['a', 'b'], ativa: 1 });
+  });
+});
+
+describe('groq', () => {
+  it('troca modelo desligado pelo padrão', () => {
+    expect(modeloGroqAtual('llama-3.3-70b-versatile')).toBe(MODELO_GROQ_PADRAO);
+    expect(modeloGroqAtual('')).toBe(MODELO_GROQ_PADRAO);
+    expect(modeloGroqAtual('openai/gpt-oss-20b')).toBe('openai/gpt-oss-20b');
+  });
+  it('escolhe modelo de chat da lista', () => {
+    expect(escolherModeloGroq(['whisper-large-v3-turbo', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'])).toBe('openai/gpt-oss-120b');
+    expect(escolherModeloGroq(['whisper-large-v3', 'qwen/qwen3.8-27b', 'groq/compound'])).toBe('qwen/qwen3.8-27b');
+    expect(escolherModeloGroq(['whisper-large-v3'])).toBeUndefined();
+  });
+  it('reconhece erro de modelo inexistente', () => {
+    expect(erroDeModelo(404, 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.')).toBe(true);
+    expect(erroDeModelo(400, 'The model `x` has been decommissioned and is no longer supported.')).toBe(true);
+    expect(erroDeModelo(401, 'Invalid API Key')).toBe(false);
+  });
+});
+
+describe('pollinations', () => {
+  it('lê o tempo de espera do limite grátis', () => {
+    const corpo = '{"status":402,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 image every 45 seconds per IP. Retry after 35s"}}';
+    expect(esperaPollinations(402, corpo, null)).toBe(35);
+    expect(esperaPollinations(402, corpo, '20')).toBe(20);
+    expect(esperaPollinations(429, '', null)).toBe(45);
+    expect(esperaPollinations(400, 'bad', null)).toBeUndefined();
+    expect(esperaPollinations(402, 'payment required for model', null)).toBeUndefined();
   });
 });

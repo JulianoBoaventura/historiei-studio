@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
 import type { Config, NomeChave } from '../../../shared/types';
+import { MODELO_GROQ_PADRAO } from '../../../shared/groq';
 import { chamar } from '../api';
 import { useApp } from '../App';
 
@@ -15,11 +16,11 @@ interface Servico {
 }
 
 const SERVICOS: Servico[] = [
-  { chave: 'gemini', nome: 'Google Gemini', para: 'Chat, pesquisa no Google e roteiro', gratis: 'Grátis com conta Google (limite diário generoso)', link: 'https://aistudio.google.com/apikey', teste: 'texto' },
-  { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'texto', opcional: true },
+  { chave: 'gemini', nome: 'Google Gemini', para: 'Chat, pesquisa no Google e roteiro', gratis: 'Grátis com conta Google (limite diário generoso)', link: 'https://aistudio.google.com/apikey', teste: 'gemini' },
+  { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'groq', opcional: true },
   { chave: 'youtube', nome: 'YouTube Data API', para: 'Métricas reais do que está em alta', gratis: 'Grátis: cerca de 100 pesquisas por dia', link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', teste: 'youtube', opcional: true },
   { chave: 'zernio', nome: 'Zernio', para: 'Postar e agendar no TikTok, Instagram, YouTube', gratis: 'Conforme seu plano na Zernio', link: 'https://zernio.com', teste: 'zernio' },
-  { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Funciona sem chave; a chave grátis tira a fila', link: 'https://pollinations.ai', opcional: true },
+  { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Sem chave: 1 imagem a cada 45 s. Com chave: sem fila', link: 'https://enter.pollinations.ai', opcional: true },
   { chave: 'cloudflare', nome: 'Cloudflare Workers AI', para: 'Imagens FLUX rápidas', gratis: 'Grátis: cerca de 100+ imagens por dia', link: 'https://dash.cloudflare.com/profile/api-tokens', opcional: true },
   { chave: 'elevenlabs', nome: 'ElevenLabs', para: 'Voz premium (opcional)', gratis: 'Grátis: 10 mil caracteres por mês', link: 'https://elevenlabs.io/app/settings/api-keys', opcional: true },
 ];
@@ -143,7 +144,7 @@ export function Chaves(): React.JSX.Element {
             </label>
             <label className="campo">
               <span>Modelo do Groq</span>
-              <input type="text" defaultValue={config.modeloGroq} onBlur={(e) => void salvarCfg({ modeloGroq: e.target.value.trim() || 'llama-3.3-70b-versatile' })} />
+              <input type="text" key={config.modeloGroq} defaultValue={config.modeloGroq} onBlur={(e) => void salvarCfg({ modeloGroq: e.target.value.trim() || MODELO_GROQ_PADRAO })} />
             </label>
             <label className="campo">
               <span>Imagens</span>

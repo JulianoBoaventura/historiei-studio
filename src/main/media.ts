@@ -1,4 +1,5 @@
 // Imagens (Pollinations / Cloudflare / Gemini), voz (Edge TTS grátis / ElevenLabs) e transcrição (Groq Whisper).
+import { WHISPER_GROQ, erroDeModelo } from '../shared/groq';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -21,22 +22,67 @@ export function promptCompleto(p: Projeto, c: Cena): string {
   return [c.prompt || c.texto, p.estiloVisual].filter(Boolean).join(', ');
 }
 
-async function baixar(url: string, init?: RequestInit, tentativas = 3): Promise<Buffer> {
+async function imagemCloudflare(conta: string, prompt: string, seed: number): Promise<Buffer> {
+  const key = exigirChave('cloudflare', 'Cloudflare');
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${conta}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 8, seed }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.result?.image) throw new Error(`Cloudflare: ${d.errors?.[0]?.message ?? r.status}`);
+  return Buffer.from(d.result.image, 'base64');
+}
+
+/** O Pollinations grátis (sem chave) aceita 1 imagem a cada 45 s por internet. */
+export const INTERVALO_POLLINATIONS_MS = 46_000;
+export class LimitePollinations extends Error {}
+let ultimaPollinations = 0;
+const dormir = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
+
+/** Segundos a esperar quando o Pollinations responde 402/429 (cabeçalho Retry-After ou "Retry after 35s"). */
+export function esperaPollinations(status: number, corpo: string, retryAfter: string | null): number | undefined {
+  if (status !== 402 && status !== 429) return undefined;
+  if (status === 402 && !/FREE_LIMIT|limit/i.test(corpo)) return undefined;
+  const n = Number(retryAfter ?? NaN);
+  if (Number.isFinite(n) && n > 0) return Math.min(n, 120);
+  const m = /retry after (\d+)\s*s/i.exec(corpo);
+  return m ? Math.min(Number(m[1]), 120) : 45;
+}
+
+async function imagemPollinations(prompt: string, w: number, h: number, seed: number, modelo: string): Promise<Buffer> {
+  const token = chave('pollinations');
+  const q = new URLSearchParams({ width: String(w), height: String(h), model: modelo, seed: String(seed), nologo: 'true', private: 'true' });
+  const p = encodeURIComponent(prompt.slice(0, 1500));
+  // Com chave: API nova (sem fila). Sem chave: API clássica grátis, respeitando o intervalo de 45 s.
+  const url = token ? `https://gen.pollinations.ai/image/${p}?${q}` : `https://image.pollinations.ai/prompt/${p}?${q}`;
+  const init: RequestInit = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
   let ultimo = '';
-  for (let i = 0; i < tentativas; i++) {
+  for (let i = 0; i < 4; i++) {
+    if (!token) {
+      const falta = ultimaPollinations + INTERVALO_POLLINATIONS_MS - Date.now();
+      if (falta > 0) await dormir(falta);
+      ultimaPollinations = Date.now();
+    }
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(180_000) });
     if (r.ok) {
       const tipo = r.headers.get('content-type') ?? '';
       const buf = Buffer.from(await r.arrayBuffer());
-      if (tipo.startsWith('image/') || tipo.startsWith('audio/') || tipo.includes('octet-stream')) return buf;
+      if (tipo.startsWith('image/')) return buf;
       ultimo = `resposta inesperada (${tipo}): ${buf.toString('utf8').slice(0, 200)}`;
-    } else {
-      ultimo = `erro ${r.status}: ${(await r.text()).slice(0, 200)}`;
-      if (r.status !== 429 && r.status < 500) break;
+      continue;
     }
-    await new Promise((ok) => setTimeout(ok, 4000 * (i + 1)));
+    const corpo = await r.text();
+    const espera = esperaPollinations(r.status, corpo, r.headers.get('retry-after'));
+    if (r.status === 401 || r.status === 403) throw new Error('Pollinations recusou a chave. Confira a chave na aba Chaves ou remova para usar o modo grátis.');
+    if (espera === undefined && r.status < 500) throw new Error(`Pollinations: erro ${r.status}: ${corpo.slice(0, 200)}`);
+    ultimo = `erro ${r.status}: ${corpo.slice(0, 200)}`;
+    if (espera !== undefined) {
+      if (i === 0 && chave('cloudflare') && lerConfig().cloudflareConta.trim()) throw new LimitePollinations(ultimo);
+      ultimaPollinations = Date.now() + espera * 1000 - INTERVALO_POLLINATIONS_MS + 2000;
+    } else await dormir(4000 * (i + 1));
   }
-  throw new Error(ultimo);
+  throw new LimitePollinations(`Pollinations está no limite grátis agora (${ultimo.slice(0, 120)}). Espere 1 minuto e tente de novo, ou cole uma chave do Pollinations na aba Chaves.`);
 }
 
 export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
@@ -48,15 +94,7 @@ export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
   if (cfg.provedorImagem === 'cloudflare') {
     const conta = cfg.cloudflareConta.trim();
     if (!conta) throw new Error('Informe o ID da conta Cloudflare na aba Chaves.');
-    const key = exigirChave('cloudflare', 'Cloudflare');
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${conta}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 8, seed }),
-    });
-    const d = await r.json();
-    if (!r.ok || !d.result?.image) throw new Error(`Cloudflare: ${d.errors?.[0]?.message ?? r.status}`);
-    buf = Buffer.from(d.result.image, 'base64');
+    buf = await imagemCloudflare(conta, prompt, seed);
   } else if (cfg.provedorImagem === 'gemini') {
     const key = exigirChave('gemini', 'Google Gemini');
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent', {
@@ -72,9 +110,13 @@ export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
     if (!r.ok || !parte) throw new Error(`Gemini imagem: ${d.error?.message ?? 'sem imagem na resposta'}`);
     buf = Buffer.from(parte.inlineData.data, 'base64');
   } else {
-    const token = chave('pollinations');
-    const q = new URLSearchParams({ width: String(w), height: String(h), model: cfg.modeloPollinations || 'flux', seed: String(seed), nologo: 'true', private: 'true' });
-    buf = await baixar(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1500))}?${q}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+    try {
+      buf = await imagemPollinations(prompt, w, h, seed, cfg.modeloPollinations || 'flux');
+    } catch (e) {
+      // Pollinations sem chave tem limite (1 imagem a cada 45 s por internet). Se o Cloudflare estiver configurado, usa ele de reserva.
+      if (!(e instanceof LimitePollinations) || !chave('cloudflare') || !cfg.cloudflareConta.trim()) throw e;
+      buf = await imagemCloudflare(cfg.cloudflareConta.trim(), prompt, seed);
+    }
   }
   const ext = buf.subarray(0, 4).toString('hex') === '89504e47' ? '.png' : '.jpg';
   const arq = join(midiaDir(p), `img-${c.id}-${stamp()}${ext}`);
@@ -172,14 +214,22 @@ export function distribuir(texto: string, dur: number): Palavra[] {
 // ---------- transcrição ----------
 export async function transcrever(arquivo: string): Promise<{ texto: string; palavras: Palavra[] }> {
   const key = exigirChave('groq', 'Groq (transcrição grátis)');
-  const fd = new FormData();
-  fd.append('file', new Blob([readFileSync(arquivo)]), basename(arquivo));
-  fd.append('model', 'whisper-large-v3-turbo');
-  fd.append('language', 'pt');
-  fd.append('response_format', 'verbose_json');
-  fd.append('timestamp_granularities[]', 'word');
-  const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
-  const d = await r.json();
+  const enviar = async (modelo: string): Promise<{ r: Response; d: any }> => {
+    const fd = new FormData();
+    fd.append('file', new Blob([readFileSync(arquivo)]), basename(arquivo));
+    fd.append('model', modelo);
+    fd.append('language', 'pt');
+    fd.append('response_format', 'verbose_json');
+    fd.append('timestamp_granularities[]', 'word');
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
+    return { r, d: await r.json().catch(() => ({})) };
+  };
+  // Tenta o Whisper turbo; se o Groq tiver desligado esse modelo, usa o próximo da lista.
+  let { r, d } = await enviar(WHISPER_GROQ[0]);
+  for (const alt of WHISPER_GROQ.slice(1)) {
+    if (r.ok || !erroDeModelo(r.status, String(d.error?.message ?? ''))) break;
+    ({ r, d } = await enviar(alt));
+  }
   if (!r.ok) throw new Error(`Transcrição: ${d.error?.message ?? r.status}`);
   return { texto: String(d.text ?? '').trim(), palavras: (d.words ?? []).map((w: { word: string; start: number; end: number }) => ({ t: w.word.trim(), s: w.start, e: w.end })) };
 }
