@@ -48,6 +48,7 @@ Responda em Markdown, exatamente neste formato:
 ### Cena 1 · GANCHO
 **Fala:** <texto narrado, com [pausa] e *palavras-chave*>
 **Imagem:** <prompt em inglês>
+**Animação:** <o que se MEXE na cena, em inglês, 1 frase: quem faz o quê (ex.: the old man slowly turns his head and smiles, candle flame flickers)>
 **Câmera:** <zoom-in | zoom-out | pan-esq | pan-dir | sobe | tremor | parado> · **Entrada:** <corte | dissolver | preto | flash | deslizar | zoom> · **Carimbo:** <DATA · LOCAL curtos, ou —>
 
 (repita para todas as cenas; a parte de cada cena vai no título: GANCHO, CONTEXTO, ATO 1, ATO 2, VIRADA, DADO, FINAL...)
@@ -61,11 +62,11 @@ Responda em Markdown, exatamente neste formato:
 Ao final, uma linha: "Quer ajustar algo? Ex.: gancho mais forte, mais suspense, encurtar 20%."`;
 
 export const SISTEMA_LIVRE = `Você é roteirista-chefe de um canal de vídeos curtos virais, em português do Brasil, simples e direto.
-Atenda o pedido do usuário sobre o vídeo em andamento. Se ele pedir mudança no roteiro, devolva o ROTEIRO COMPLETO já ajustado, no mesmo formato de antes (# título, Personagens fixos, ### Cena N · PARTE com Fala/Imagem/Câmera/Entrada/Carimbo, e ### Postagem).
+Atenda o pedido do usuário sobre o vídeo em andamento. Se ele pedir mudança no roteiro, devolva o ROTEIRO COMPLETO já ajustado, no mesmo formato de antes (# título, Personagens fixos, ### Cena N · PARTE com Fala/Imagem/Animação/Câmera/Entrada/Carimbo, e ### Postagem).
 ${REGRAS_ROTEIRO}`;
 
 const SISTEMA_JSON = `Converta o roteiro em JSON com exatamente este formato:
-{"titulo":"","roteiro":"o roteiro inteiro em texto corrido, só as falas","estiloVisual":"NOME exato de um destes estilos, se o usuário pediu um: ${LISTA_ESTILOS_IA} (ou vazio para manter o do app)","cenas":[{"parte":"GANCHO|CONTEXTO|ATO 1|VIRADA|DADO|FINAL...","texto":"fala do locutor em português, MANTENDO os marcadores [pausa], [pausa curta], [pausa longa] e os *asteriscos*","prompt":"prompt da imagem em inglês, sem o estilo geral, com a descrição fixa do personagem quando ele aparece","movimento":"zoom-in|zoom-out|pan-esq|pan-dir|sobe|tremor|parado","transicao":"corte|dissolver|preto|flash|deslizar|zoom","carimbo":"data e local curtos ou vazio"}],"skills":["habilidades e etapas para produzir"],"legendaPost":"legenda do post","hashtags":["#..."]}
+{"titulo":"","roteiro":"o roteiro inteiro em texto corrido, só as falas","estiloVisual":"NOME exato de um destes estilos, se o usuário pediu um: ${LISTA_ESTILOS_IA} (ou vazio para manter o do app)","cenas":[{"parte":"GANCHO|CONTEXTO|ATO 1|VIRADA|DADO|FINAL...","texto":"fala do locutor em português, MANTENDO os marcadores [pausa], [pausa curta], [pausa longa] e os *asteriscos*","prompt":"prompt da imagem em inglês, sem o estilo geral, com a descrição fixa do personagem quando ele aparece","acao":"o que se MEXE na cena, em inglês, 1 frase curta (a imagem vira vídeo animado): quem faz o quê, gestos, expressão, elementos do cenário","movimento":"zoom-in|zoom-out|pan-esq|pan-dir|sobe|tremor|parado","transicao":"corte|dissolver|preto|flash|deslizar|zoom","carimbo":"data e local curtos ou vazio"}],"skills":["habilidades e etapas para produzir"],"legendaPost":"legenda do post","hashtags":["#..."]}
 Use as cenas do roteiro na mesma ordem e com o mesmo texto. Se o texto vier sem cenas, divida em 8 a 14 cenas de 1 ou 2 frases, seguindo o briefing.
 Responda só o JSON.`;
 
@@ -326,6 +327,7 @@ export function normalizarPlano(bruto: any): PlanoVideo {
     .map((c: any, i: number) => ({
       texto: String(c.texto ?? '').trim(),
       prompt: String(c.prompt ?? '').trim(),
+      acao: c.acao ? String(c.acao).trim().slice(0, 400) : undefined,
       movimento: movs.includes(c.movimento) ? c.movimento : (movs[i % 4] as PlanoVideo['cenas'][number]['movimento']),
       carimbo: c.carimbo ? String(c.carimbo) : undefined,
       parte: c.parte ? String(c.parte).toUpperCase().slice(0, 20) : undefined,

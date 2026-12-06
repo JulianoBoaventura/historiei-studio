@@ -1,10 +1,10 @@
-import type { Progresso } from '../../shared/types';
+import type { Progresso, StatusAnimacao } from '../../shared/types';
 
 declare global {
   interface Window {
     studio: {
       chamar: (nome: string, ...args: unknown[]) => Promise<{ ok?: unknown; erro?: string }>;
-      ouvir: (canal: 'progresso' | 'atualizacao', fn: (d: unknown) => void) => () => void;
+      ouvir: (canal: 'progresso' | 'atualizacao' | 'ia', fn: (d: unknown) => void) => () => void;
     };
   }
 }
@@ -21,3 +21,4 @@ export const aoAtualizar = (fn: (d: { versao: string }) => void): (() => void) =
 export const urlMidia = (caminho?: string): string => (caminho ? `midia://f/${encodeURIComponent(caminho)}` : '');
 
 export const novoId = (): string => Math.random().toString(36).slice(2, 10);
+export const aoMudarIa = (fn: (s: StatusAnimacao) => void): (() => void) => window.studio.ouvir('ia', (d) => fn(d as StatusAnimacao));

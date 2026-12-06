@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Cena, Exportacao, Filtro, Movimento, Projeto } from '../shared/types';
 import { XFADE, duracaoTransicao } from '../shared/estilo';
+import { animacaoValida, fatorLento } from '../shared/animacao';
 import { DIMENSOES } from '../shared/types';
 import { executar, temGpu } from './ffmpeg';
 import { gerarAss } from './legenda';
@@ -10,7 +11,8 @@ import { lerConfig, pastaProjeto } from './store';
 
 export const FPS = 30;
 
-export function movimentoFiltro(m: Movimento, n: number, w: number, h: number): string {
+/** d = quadros por imagem de entrada: n para foto parada, 1 para vídeo (clipe animado). */
+export function movimentoFiltro(m: Movimento, n: number, w: number, h: number, d = n): string {
   const W = w * 2;
   const H = h * 2;
   const centroX = 'iw/2-(iw/zoom/2)';
@@ -46,7 +48,7 @@ export function movimentoFiltro(m: Movimento, n: number, w: number, h: number): 
     case 'parado':
       break;
   }
-  return `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},zoompan=z='${z}':x='${x}':y='${y}':d=${n}:s=${w}x${h}:fps=${FPS}`;
+  return `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},zoompan=z='${z}':x='${x}':y='${y}':d=${d}:s=${w}x${h}:fps=${FPS}`;
 }
 
 export function filtroCor(f: Filtro, grao: number, vinheta: boolean): string[] {
@@ -103,8 +105,11 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   const dur = n / FPS;
   const args: string[] = [];
   const isVideo = c.midiaTipo === 'video' && c.midia;
+  // clipe animado pela IA: entra no lugar da foto, com um movimento de câmera suave por cima
+  const anim = !isVideo && animacaoValida(c) && c.animacao ? c.animacao : undefined;
   if (!c.midia) args.push('-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:r=${FPS}`);
   else if (isVideo) args.push('-i', c.midia);
+  else if (anim) args.push('-i', anim);
   else args.push('-loop', '1', '-framerate', String(FPS), '-i', c.midia);
   let ia = 1;
   if (c.audio) {
@@ -117,7 +122,17 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   const v: string[] = [];
   if (!c.midia) v.push(`trim=duration=${dur}`);
   else if (isVideo) v.push(`scale=${w}:${h}:force_original_aspect_ratio=increase`, `crop=${w}:${h}`, `fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
-  else v.push(movimentoFiltro(c.movimento, n, w, h));
+  else if (anim) {
+    const lento = fatorLento(c.duracao, c.animacaoDur ?? 0);
+    v.push(
+      `setpts=${lento.toFixed(4)}*(PTS-STARTPTS)`,
+      `fps=${FPS}`,
+      `tpad=stop_mode=clone:stop_duration=${dur}`,
+      `trim=duration=${dur}`,
+      'setpts=PTS-STARTPTS',
+      movimentoFiltro(c.movimento, n, w, h, 1),
+    );
+  } else v.push(movimentoFiltro(c.movimento, n, w, h));
   v.push(...filtroCor(p.filtro, p.grao, p.vinheta));
   v.push('setsar=1', 'format=yuv420p');
 

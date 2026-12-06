@@ -1,5 +1,12 @@
 # Novidades
 
+## 0.4.0
+- Animação com IA no seu PC, obrigatória em todo vídeo: cada cena vira um clipe animado de verdade (personagens e cenário se mexendo), feito pela placa de vídeo NVIDIA com o modelo aberto LTX-Video 2B. Grátis e sem limite.
+- Instalação pelo app (aba Chaves ou botão "🎬 Instalar animação" na Edição): mostra a placa, o tamanho do download (~13,6 GB) e o espaço livre, e só começa depois do seu OK. O download continua de onde parou se a internet cair. Botão "Apagar do PC" libera o espaço.
+- "Gerar o que falta" agora faz imagens, vozes e depois anima todas as cenas. O Exportar anima antes o que faltar. Se uma cena não animar, ela usa o movimento de câmera (o vídeo nunca trava).
+- A IA do roteiro escreve "o que se mexe" em cada cena; dá para editar na aba Cena e usar "🎬 Animar de novo".
+- Prévia e export usam o clipe animado com um movimento de câmera suave por cima; clipes mais curtos que a cena ficam em câmera lenta leve.
+
 ## 0.3.0
 - 10 estilos de animação para as imagens (os mesmos do reel): Massinha, Anime, Pixel Art, Vetor plano, Quadrinhos, Animação 3D, Desenho animado, Low-poly retrô, Livro ilustrado e Blocos de brinquedo. Os estilos antigos (Documentário, Pintura, Sombrio, Futurista) continuam.
 - Aba Visual da Edição com cartões de estilo: clique para usar, "👁 Prévia" gera a cena escolhida naquele estilo (mesma semente em todos, para comparar lado a lado) e "👁 Prévia dos 10" gera todos de uma vez.

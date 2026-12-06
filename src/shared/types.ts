@@ -30,6 +30,14 @@ export interface Cena {
   carimbo?: string; // texto de carimbo (data/local)
   transicao: Transicao;
   volumeVideo?: number; // 0..1, para cenas com vídeo que tem som
+  /** o que se mexe na cena (inglês), usado para animar a imagem */
+  acao?: string;
+  /** clipe animado pela IA local a partir da imagem (midia) */
+  animacao?: string;
+  /** imagem da qual o clipe foi feito (se a imagem mudar, anima de novo) */
+  animacaoDe?: string;
+  /** duração do clipe animado (s) */
+  animacaoDur?: number;
 }
 
 export interface EstiloLegenda {
@@ -166,6 +174,24 @@ export interface Config {
 
 export type NomeChave = 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio' | 'extra';
 
+/** Situação da animação com IA no PC (LTX-Video no ComfyUI). */
+export interface StatusAnimacao {
+  placa: string;
+  vramGB: number;
+  /** a placa aguenta (NVIDIA com 6 GB ou mais) */
+  compativel: boolean;
+  instalado: boolean;
+  pasta: string;
+  espacoLivreGB: number;
+  /** instalação em andamento */
+  instalando: boolean;
+  etapa?: string;
+  /** 0..1 */
+  fracao?: number;
+  erro?: string;
+  servidor: 'parado' | 'iniciando' | 'pronto';
+}
+
 export interface Progresso {
   etapa: string;
   atual: number;
@@ -184,7 +210,7 @@ export interface PlanoVideo {
   titulo: string;
   roteiro: string;
   estiloVisual: string;
-  cenas: Array<{ texto: string; prompt: string; movimento?: Movimento; carimbo?: string; parte?: string; transicao?: Transicao }>;
+  cenas: Array<{ texto: string; prompt: string; acao?: string; movimento?: Movimento; carimbo?: string; parte?: string; transicao?: Transicao }>;
   skills: string[];
   legendaPost: string;
   hashtags: string[];

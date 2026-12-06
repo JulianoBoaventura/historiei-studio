@@ -9,6 +9,7 @@ import * as media from './media';
 import * as zernio from './zernio';
 import { exportar } from './render';
 import { temGpu, versaoFfmpeg } from './ffmpeg';
+import * as animacao from './animacao';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'midia', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }]);
 
@@ -55,6 +56,11 @@ const metodos: Record<string, Metodo> = {
     if (qual === 'texto') return ai.testarTexto();
     if (qual === 'gemini' || qual === 'groq' || qual === 'extra') return ai.testarTexto(qual);
     if (qual === 'youtube') return `YouTube OK: ${(await ai.metricasYoutube('curiosidades', 7)).length} vídeos encontrados.`;
+    if (qual === 'ia') {
+      await animacao.iniciar();
+      const st = await animacao.status();
+      return `ComfyUI ligado e pronto na ${st.placa}. As cenas já podem ser animadas.`;
+    }
     if (qual === 'zernio') return `Zernio OK: ${(await zernio.contas()).length} conta(s) conectada(s).`;
     if (qual === 'ffmpeg') {
       const v = await versaoFfmpeg();
@@ -78,6 +84,17 @@ const metodos: Record<string, Metodo> = {
   // cenas
   'cena.imagem': async (p: Projeto, c: Cena): Promise<Partial<Cena>> => ({ midia: await media.gerarImagem(p, c), midiaTipo: 'imagem' }),
   'cena.voz': (p: Projeto, c: Cena) => media.gerarVoz(p, c),
+  // animação com IA no PC (LTX-Video no ComfyUI)
+  'ia.status': () => animacao.status(),
+  'ia.instalar': () => {
+    // roda em segundo plano; o progresso chega pelo canal "ia"
+    void animacao.instalar().catch(() => undefined);
+    return animacao.status();
+  },
+  'ia.desinstalar': () => animacao.desinstalar(),
+  'ia.iniciar': () => animacao.iniciar(),
+  'ia.pasta': () => shell.openPath(animacao.pastaIa()),
+  'cena.animar': (p: Projeto, c: Cena) => animacao.animarCena(p, c),
   'estilo.previa': (p: Projeto, c: Cena | null, estilo: string) => media.previaEstilo(p, c, estilo),
   'cena.transcrever': async (c: Cena): Promise<Partial<Cena>> => {
     if (!c.midia) throw new Error('A cena não tem vídeo.');
@@ -95,7 +112,10 @@ const metodos: Record<string, Metodo> = {
     return imp;
   },
   // exportar
-  exportar: (p: Projeto) => exportar(p, (etapa, atual, total) => enviar('progresso', { etapa, atual, total })),
+  exportar: async (p: Projeto) => {
+    await animacao.liberarMemoria();
+    return exportar(p, (etapa, atual, total) => enviar('progresso', { etapa, atual, total }));
+  },
   // Zernio
   'zernio.contas': () => zernio.contas(),
   'zernio.postar': (d: { arquivo: string; titulo: string; legenda: string; hashtags: string[]; contas: ContaZernio[]; agendarPara?: string }) => zernio.postar(d),
@@ -137,7 +157,9 @@ app.whenReady().then(() => {
   });
   criarJanela();
   iniciarAtualizador();
+  animacao.aoMudar((s) => enviar('ia', s));
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && criarJanela());
 });
 
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit());
+app.on('will-quit', () => void animacao.parar());

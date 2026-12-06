@@ -4,6 +4,8 @@ import type { Config, NomeChave } from '../../../shared/types';
 import { MODELO_GROQ_PADRAO } from '../../../shared/groq';
 import { chamar } from '../api';
 import { useApp } from '../App';
+import { pedirInstalacao, useIa } from '../ia';
+import { TAMANHO_DOWNLOAD_GB } from '../../../shared/animacao';
 
 interface Servico {
   chave: NomeChave;
@@ -31,6 +33,7 @@ export function Chaves(): React.JSX.Element {
   const [valores, setValores] = useState<Partial<Record<NomeChave, string>>>({});
   const [resultado, setResultado] = useState<Record<string, string>>({});
   const [versao, setVersao] = useState('');
+  const [ia] = useIa();
 
   useEffect(() => {
     void chamar<string>('versao').then(setVersao);
@@ -74,6 +77,71 @@ export function Chaves(): React.JSX.Element {
             Para começar só precisa da chave grátis do <b>Gemini</b>. Voz (Edge TTS) e imagens (Pollinations) já funcionam sem chave. As chaves ficam só neste
             computador, criptografadas pelo Windows, e nunca vão para o código nem para o GitHub.
           </p>
+        </div>
+
+        <div className="card">
+          <div className="linha" style={{ marginBottom: 6 }}>
+            <h3 className="titulo" style={{ margin: 0 }}>
+              🎬 Animação com IA no seu PC
+            </h3>
+            <div className="espaco" />
+            {ia?.instalado ? <span className="tag ok">✓ instalada</span> : <span className="tag">obrigatória</span>}
+          </div>
+          <p className="fraco" style={{ marginTop: 0 }}>
+            Cada cena vira um clipe animado de verdade (personagens e cenário se mexendo), feito pela sua placa de vídeo com o modelo aberto LTX-Video. Grátis e sem
+            limite. Se uma cena não conseguir animar, ela usa o movimento de câmera.
+          </p>
+          {ia && (
+            <>
+              <div className="fraco">
+                Placa: <b>{ia.placa}</b>
+                {ia.vramGB ? ` · ${ia.vramGB} GB` : ''} · {ia.compativel ? '✅ aguenta' : '❌ não aguenta (precisa de NVIDIA com 6 GB ou mais)'}
+              </div>
+              <div className="fraco" style={{ marginBottom: 8 }}>
+                Pasta: {ia.pasta} · livre: {ia.espacoLivreGB} GB · download: ~{TAMANHO_DOWNLOAD_GB} GB
+              </div>
+              {ia.instalando && (
+                <div className="linha" style={{ marginBottom: 8 }}>
+                  <div className="barra-prog" style={{ flex: 1 }}>
+                    <div style={{ width: `${Math.round((ia.fracao ?? 0) * 100)}%` }} />
+                  </div>
+                  <span className="fraco">
+                    {ia.etapa} · {Math.round((ia.fracao ?? 0) * 100)}%
+                  </span>
+                </div>
+              )}
+              {ia.erro && !ia.instalando && <div className="aviso">{ia.erro}</div>}
+              <div className="linha wrap">
+                {!ia.instalado && (
+                  <button className="btn prim" disabled={!ia.compativel || ia.instalando} onClick={() => void pedirInstalacao(ia, avisar)}>
+                    {ia.instalando ? 'Instalando…' : ia.erro ? 'Continuar instalação' : 'Instalar'}
+                  </button>
+                )}
+                {ia.instalado && (
+                  <button className="btn peq" disabled={ia.servidor === 'iniciando'} onClick={() => void testar('ia', 'ia')}>
+                    {ia.servidor === 'iniciando' ? 'Ligando…' : 'Testar'}
+                  </button>
+                )}
+                {(ia.instalado || ia.erro) && (
+                  <button className="btn peq" onClick={() => void chamar('ia.pasta')}>
+                    Abrir pasta
+                  </button>
+                )}
+                {ia.instalado && (
+                  <button
+                    className="btn peq perigo"
+                    onClick={() => {
+                      if (confirm('Apagar a animação com IA do PC (libera ~20 GB)? Os vídeos passam a usar só movimentos de câmera.'))
+                        void tentar(() => chamar('ia.desinstalar')).then(() => avisar('Animação removida do PC.', 'ok'));
+                    }}
+                  >
+                    Apagar do PC
+                  </button>
+                )}
+              </div>
+              {resultado.ia && <div style={{ marginTop: 6, fontSize: 12 }}>{resultado.ia}</div>}
+            </>
+          )}
         </div>
 
         <div className="chaves">
