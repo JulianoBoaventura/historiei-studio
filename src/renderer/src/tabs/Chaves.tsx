@@ -18,6 +18,7 @@ interface Servico {
 const SERVICOS: Servico[] = [
   { chave: 'gemini', nome: 'Google Gemini', para: 'Chat, pesquisa no Google e roteiro', gratis: 'Grátis com conta Google (limite diário generoso)', link: 'https://aistudio.google.com/apikey', teste: 'gemini' },
   { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'groq', opcional: true },
+  { chave: 'extra', nome: 'IA extra (FreeLLMAPI, OpenRouter...)', para: 'Mais uma reserva para o chat, compatível com OpenAI', gratis: 'FreeLLMAPI: grátis, roda no seu PC e junta várias IAs grátis', link: 'https://github.com/tashfeenahmed/freellmapi', teste: 'extra', opcional: true },
   { chave: 'youtube', nome: 'YouTube Data API', para: 'Métricas reais do que está em alta', gratis: 'Grátis: cerca de 100 pesquisas por dia', link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', teste: 'youtube', opcional: true },
   { chave: 'zernio', nome: 'Zernio', para: 'Postar e agendar no TikTok, Instagram, YouTube', gratis: 'Conforme seu plano na Zernio', link: 'https://zernio.com', teste: 'zernio' },
   { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Sem chave: 1 imagem a cada 45 s. Com chave: sem fila', link: 'https://enter.pollinations.ai', opcional: true },
@@ -105,6 +106,18 @@ export function Chaves(): React.JSX.Element {
                   <input type="text" defaultValue={config.cloudflareConta} onBlur={(e) => void salvarCfg({ cloudflareConta: e.target.value })} />
                 </label>
               )}
+              {s.chave === 'extra' && (
+                <div className="linha" style={{ marginTop: 8, gap: 8 }}>
+                  <label className="campo" style={{ flex: 2 }}>
+                    <span>Endereço (URL base)</span>
+                    <input type="text" defaultValue={config.urlExtra} onBlur={(e) => void salvarCfg({ urlExtra: e.target.value.trim() || 'http://localhost:3001/v1' })} />
+                  </label>
+                  <label className="campo" style={{ flex: 1 }}>
+                    <span>Modelo</span>
+                    <input type="text" defaultValue={config.modeloExtra} onBlur={(e) => void salvarCfg({ modeloExtra: e.target.value.trim() || 'auto' })} />
+                  </label>
+                </div>
+              )}
               {s.chave === 'elevenlabs' && (
                 <label className="campo" style={{ marginTop: 8 }}>
                   <span>ID da voz (Voice ID)</span>
@@ -136,6 +149,7 @@ export function Chaves(): React.JSX.Element {
               <select value={config.provedorTexto} onChange={(e) => void salvarCfg({ provedorTexto: e.target.value as Config['provedorTexto'] })}>
                 <option value="gemini">Gemini (pesquisa no Google)</option>
                 <option value="groq">Groq (mais rápido, sem pesquisa)</option>
+                <option value="extra">IA extra (FreeLLMAPI, OpenRouter...)</option>
               </select>
             </label>
             <label className="campo">

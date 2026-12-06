@@ -92,7 +92,7 @@ export function Chat(): React.JSX.Element {
     irPara('edicao');
   }
 
-  const temIa = config.chaves.gemini || config.chaves.groq;
+  const temIa = config.chaves.gemini || config.chaves.groq || config.chaves.extra;
 
   return (
     <div className="chat">
