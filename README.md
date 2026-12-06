@@ -19,13 +19,15 @@ Mais a aba **🔑 Chaves**, onde ficam as chaves (criptografadas pelo Windows, s
 | Imagens | Pollinations (sem chave) | Cloudflare Workers AI, Gemini imagem, importar as suas |
 | Voz | Edge TTS (sem chave, ilimitado) | ElevenLabs (10 mil caracteres/mês grátis) |
 | Transcrição | Groq Whisper (grátis) | — |
-| Vídeo | Imagens animadas no FFmpeg (grátis, ilimitado) | importar vídeos prontos |
+| Animação das cenas | LTX-Video 2B (distilled) no ComfyUI portátil, rodando na placa NVIDIA do PC (grátis, ilimitado; instala ~13,6 GB com o OK do usuário) | movimento de câmera no FFmpeg quando não der |
+| Vídeo | FFmpeg (NVENC ou CPU) | importar vídeos prontos |
 | Postagem | Zernio | — |
 
 ## Requisitos
 
 - Windows 10/11 64 bits.
 - FFmpeg no PATH: `winget install Gyan.FFmpeg` (depois reabra o app).
+- Animação com IA: placa NVIDIA com 6 GB ou mais (testado para RTX 3060 Ti 8 GB) e ~22 GB livres. Fica em `%LOCALAPPDATA%\HISTORIEI Studio\ia-video`.
 
 ## Desenvolvimento
 

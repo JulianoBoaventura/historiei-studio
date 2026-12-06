@@ -7,6 +7,8 @@ import { useApp } from '../App';
 import { Player, cenaNoTempo, inicios } from '../Player';
 import { PRESETS_LEGENDA, estiloLegenda, limparFala, partesDaFala } from '../../../shared/estilo';
 import { ESTILOS_IMAGEM, estiloDoTexto, type EstiloImagem } from '../../../shared/estilos-animacao';
+import { animacaoValida, precisaAnimar } from '../../../shared/animacao';
+import { pedirInstalacao, useIa } from '../ia';
 
 const MOVIMENTOS: Array<[Movimento, string]> = [
   ['zoom-in', 'Zoom entrando'],
@@ -63,6 +65,10 @@ export function Edicao(): React.JSX.Element {
   const arrastando = useRef<number | null>(null);
   const campoFala = useRef<HTMLTextAreaElement>(null);
   const cancelarLote = useRef(false);
+  const pRef = useRef(p);
+  pRef.current = p;
+  const [ia] = useIa();
+  const iaPronta = !!ia?.instalado;
 
   const total = p.cenas.reduce((s, c) => s + c.duracao, 0);
   const ini = inicios(p.cenas);
@@ -188,12 +194,57 @@ export function Edicao(): React.JSX.Element {
       return true;
     });
 
+  const animar = (c: Cena): Promise<unknown> =>
+    ocupar(c.id, 'animar', async () => {
+      const patch = await chamar<Partial<Cena>>('cena.animar', pRef.current, c);
+      mudarCena(c.id, patch);
+      return true;
+    });
+
+  /** Anima (com IA no PC) todas as cenas que têm imagem e ainda não têm clipe. Devolve quantas falharam. */
+  async function animarPendentes(): Promise<number> {
+    const ids = pRef.current.cenas.filter(precisaAnimar).map((c) => c.id);
+    if (!ids.length) return 0;
+    cancelarLote.current = false;
+    let erros = 0;
+    let seguidos = 0;
+    const inicio = Date.now();
+    for (let k = 0; k < ids.length; k++) {
+      if (cancelarLote.current) break;
+      const c = pRef.current.cenas.find((x) => x.id === ids[k]);
+      if (!c || !precisaAnimar(c)) continue;
+      const media = k ? (Date.now() - inicio) / k / 1000 : 0;
+      const resta = media ? ` · falta ~${Math.ceil((media * (ids.length - k)) / 60)} min` : k === 0 ? ' · a 1ª demora mais (carrega o modelo)' : '';
+      setLote({ etapa: `🎬 Animando as cenas com IA no seu PC${resta}`, atual: k, total: ids.length });
+      if ((await animar(c)) === undefined) {
+        erros++;
+        if (++seguidos >= 2) break;
+      } else seguidos = 0;
+    }
+    setLote(null);
+    return erros;
+  }
+
+  // quando a instalação termina, anima sozinho o que estiver pendente
+  const iaAntes = useRef(ia?.instalado);
+  useEffect(() => {
+    if (ia && iaAntes.current === false && ia.instalado && !lote) {
+      avisar('Animação instalada! Animando as cenas agora.', 'ok');
+      void animarPendentes();
+    }
+    if (ia) iaAntes.current = ia.instalado;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ia?.instalado]);
+
   async function gerarTudo(soVozes = false): Promise<void> {
     const pend = p.cenas.flatMap((c) => [
       ...(!soVozes && !c.midia ? [{ c, tipo: 'imagem' as const }] : []),
       ...(c.texto.trim() && (soVozes || !c.audio || c.vozDe !== c.texto) ? [{ c, tipo: 'voz' as const }] : []),
     ]);
-    if (!pend.length) return avisar('Tudo pronto: todas as cenas já têm imagem e voz.', 'ok');
+    if (!pend.length) {
+      if (soVozes) return avisar('Todas as cenas já têm voz.', 'ok');
+      return animarObrigatorio('Todas as cenas já têm imagem e voz.');
+    }
     cancelarLote.current = false;
     const lento = config.provedorImagem === 'pollinations' && !config.chaves.pollinations;
     let erros = 0;
@@ -213,8 +264,27 @@ export function Edicao(): React.JSX.Element {
       }
     }
     setLote(null);
-    if (!erros) avisar('Imagens e vozes prontas. Dê play para ver a prévia.', 'ok');
-    else if (seguidos < 3) avisar(`${erros} item(ns) falharam. Clique em "Gerar o que falta" de novo para tentar só os que faltam.`, 'erro');
+    if (erros) {
+      if (seguidos < 3) avisar(`${erros} item(ns) falharam. Clique em "Gerar o que falta" de novo para tentar só os que faltam.`, 'erro');
+      return;
+    }
+    await animarObrigatorio('Imagens e vozes prontas.');
+  }
+
+  /** Animação é obrigatória: anima o que falta ou pede para instalar. */
+  async function animarObrigatorio(prefixo: string): Promise<void> {
+    if (!pRef.current.cenas.some(precisaAnimar)) return avisar(`${prefixo} Todas as cenas já estão animadas. Dê play para ver.`, 'ok');
+    if (!iaPronta) {
+      if (ia?.instalando) return avisar(`${prefixo} A animação está instalando; as cenas serão animadas quando terminar.`, 'info');
+      if (ia && !ia.compativel) return avisar(`${prefixo} Sua placa não aguenta animação com IA: o vídeo usa os movimentos de câmera.`, 'info');
+      await pedirInstalacao(ia, avisar);
+      return;
+    }
+    if (cancelarLote.current) return;
+    const falhas = await animarPendentes();
+    const ainda = pRef.current.cenas.filter(precisaAnimar).length;
+    if (!ainda) avisar(`${prefixo} Todas as cenas foram animadas. Dê play para ver.`, 'ok');
+    else if (falhas) avisar(`${ainda} cena(s) não foram animadas e vão usar o movimento de câmera. Clique em "Gerar o que falta" para tentar de novo.`, 'erro');
   }
 
   // ---------- estilos de animação ----------
@@ -331,6 +401,18 @@ export function Edicao(): React.JSX.Element {
 
   async function exportarVideo(): Promise<void> {
     setTocando(false);
+    // animação obrigatória: antes de exportar, anima o que falta (se não der, usa o movimento de câmera)
+    if (pRef.current.cenas.some(precisaAnimar)) {
+      if (iaPronta) {
+        await animarPendentes();
+        if (cancelarLote.current) return;
+        const ainda = pRef.current.cenas.filter(precisaAnimar).length;
+        if (ainda) avisar(`${ainda} cena(s) não animaram e vão com movimento de câmera.`, 'info');
+      } else if (ia?.compativel && !ia.instalando) {
+        if (await pedirInstalacao(ia, avisar)) return;
+        if (!confirm('Exportar agora sem animação (só com movimentos de câmera)?')) return;
+      }
+    }
     setExportando({ etapa: 'Preparando', atual: 0, total: p.cenas.length + 1 });
     const r = await tentar(() => chamar<Exportacao>('exportar', p));
     setExportando(null);
@@ -340,7 +422,8 @@ export function Edicao(): React.JSX.Element {
     void chamar('mostrarNaPasta', r.arquivo);
   }
 
-  const faltam = p.cenas.filter((c) => !c.midia).length + p.cenas.filter((c) => c.texto.trim() && (!c.audio || c.vozDe !== c.texto)).length;
+  const semAnimar = p.cenas.filter(precisaAnimar).length;
+  const faltam = p.cenas.filter((c) => !c.midia).length + p.cenas.filter((c) => c.texto.trim() && (!c.audio || c.vozDe !== c.texto)).length + (ia?.compativel ? semAnimar : 0);
   const larg = (c: Cena): number => Math.max(74, c.duracao * zoom);
   const posAgulha = (() => {
     if (!p.cenas.length) return 0;
@@ -356,7 +439,7 @@ export function Edicao(): React.JSX.Element {
         <button className="btn" onClick={() => novaCena()}>
           ＋ Cena
         </button>
-        <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void gerarTudo()} title="Gera as imagens e as vozes que estão faltando">
+        <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void gerarTudo()} title="Gera as imagens, as vozes e as animações que estão faltando">
           ✨ Gerar o que falta {faltam > 0 && <span className="tag">{faltam}</span>}
         </button>
         {lote && (
@@ -371,6 +454,11 @@ export function Edicao(): React.JSX.Element {
               Parar
             </button>
           </>
+        )}
+        {ia?.compativel && !ia.instalado && !lote && (
+          <button className="btn" onClick={() => void pedirInstalacao(ia, avisar)} title="Animação com IA no seu PC: toda cena ganha movimento de verdade">
+            {ia.instalando ? `🎬 Instalando animação ${Math.round((ia.fracao ?? 0) * 100)}%` : '🎬 Instalar animação (obrigatória)'}
+          </button>
         )}
         <div className="espaco" />
         <select style={{ width: 150 }} value={p.formato} onChange={(e) => set('formato', e.target.value as Formato)} title="Formato do vídeo">
@@ -492,6 +580,30 @@ export function Edicao(): React.JSX.Element {
                     📁 Importar foto/vídeo
                   </button>
                 </div>
+                {sel.midiaTipo !== 'video' && (
+                  <>
+                    <label className="campo">
+                      <span>🎬 O que se mexe na cena (animação com IA, em inglês)</span>
+                      <textarea
+                        rows={2}
+                        value={sel.acao ?? ''}
+                        placeholder="ex.: the man slowly turns his head and smiles, candle flame flickers"
+                        onChange={(e) => mudarCena(sel.id, { acao: e.target.value })}
+                      />
+                    </label>
+                    <div className="linha wrap" style={{ marginBottom: 12 }}>
+                      <span className="fraco">{animacaoValida(sel) ? '✅ Cena animada' : sel.midia ? '⏳ Ainda sem animação' : 'Gere a imagem primeiro'}</span>
+                      <button
+                        className="btn"
+                        disabled={!!ocupadas[sel.id] || !sel.midia}
+                        onClick={() => void (iaPronta ? animar(sel) : pedirInstalacao(ia, avisar))}
+                        title="Gera um clipe animado a partir da imagem, com IA na sua placa de vídeo"
+                      >
+                        {ocupadas[sel.id] === 'animar' ? '⏳ Animando…' : animacaoValida(sel) ? '🎬 Animar de novo' : '🎬 Animar agora'}
+                      </button>
+                    </div>
+                  </>
+                )}
                 <div className="grade2">
                   <label className="campo">
                     <span>Duração (s)</span>
@@ -974,6 +1086,7 @@ export function Edicao(): React.JSX.Element {
                 <span className="falta">
                   {ocupadas[c.id] ? '⏳' : ''}
                   {!c.midia ? '🖼' : ''}
+                  {animacaoValida(c) ? '🎬' : ''}
                   {c.texto.trim() && !c.audio ? '🎙' : ''}
                 </span>
                 <div className="info">

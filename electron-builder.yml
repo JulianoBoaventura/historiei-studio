@@ -9,6 +9,8 @@ files:
   - package.json
   - '!**/*.map'
 asar: true
+asarUnpack:
+  - node_modules/7zip-bin/win/x64/**
 win:
   target:
     - target: nsis

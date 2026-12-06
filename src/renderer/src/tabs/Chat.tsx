@@ -124,6 +124,7 @@ export function Chat(): React.JSX.Element {
       parte: c.parte,
       texto: c.texto,
       prompt: c.prompt,
+      acao: c.acao,
       duracao: Math.max(2.5, Math.min(8, c.texto.split(/\s+/).length / 2.4)),
       movimento: c.movimento ?? anim?.movimentos[i % anim.movimentos.length] ?? 'zoom-in',
       carimbo: c.carimbo,

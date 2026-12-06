@@ -74,6 +74,27 @@ describe.skipIf(!temFfmpeg)('exportar', () => {
   }, 120_000);
 });
 
+describe.skipIf(!temFfmpeg)('exportar com cena animada pela IA', () => {
+  it('usa o clipe animado (webm vp9 a 24 fps) no lugar da foto e cobre a cena toda', async () => {
+    const img = join(dir, 'a2.png');
+    const anim = join(dir, 'anim.webm');
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=480x864', '-frames:v', '1', img);
+    ff('-f', 'lavfi', '-i', 'testsrc=s=480x864:r=24:d=1.04', '-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', anim);
+    const p = {
+      id: 'y', nome: 'anim', formato: '9:16', filtro: 'nenhum', grao: 0, vinheta: false, volumeMusica: 0, abaixarMusicaNaFala: false,
+      legenda: { ativa: false, fonte: 'DejaVu Sans', tamanho: 78, cor: '#FFFFFF', destaque: '#FFD400', contorno: '#000000', espessura: 4, posicao: 'baixo', palavrasPorLinha: 2, maiusculas: true },
+      cenas: [
+        // clipe de 1,04 s numa cena de 2,5 s: fica em câmera lenta (1,25×) e congela o último quadro no resto
+        { id: 'a', texto: '', prompt: '', transicao: 'corte', midia: img, midiaTipo: 'imagem', animacao: anim, animacaoDe: img, animacaoDur: 1.04, duracao: 2.5, movimento: 'zoom-in' },
+        // clipe de outra imagem (imagem foi trocada): volta para a foto com movimento
+        { id: 'b', texto: '', prompt: '', transicao: 'dissolver', midia: img, midiaTipo: 'imagem', animacao: anim, animacaoDe: join(dir, 'outra.png'), animacaoDur: 1.04, duracao: 1, movimento: 'parado' },
+      ],
+    } as never;
+    const r = await exportar(p, () => undefined, 'saida-anim');
+    expect(Math.abs((await duracaoMidia(r.arquivo)) - 3.5)).toBeLessThan(0.15);
+  }, 120_000);
+});
+
 describe.skipIf(!temFfmpeg)('voz', () => {
   it('corta o silêncio das pontas e transforma [pausa] em silêncio real', async () => {
     const p = { id: 'x', voz: 'pt-BR-AntonioNeural', velocidade: 0, tom: 0, respiro: 0.1 } as never;
