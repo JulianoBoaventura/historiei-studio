@@ -53,6 +53,7 @@ const metodos: Record<string, Metodo> = {
   },
   testar: async (qual: string) => {
     if (qual === 'texto') return ai.testarTexto();
+    if (qual === 'gemini' || qual === 'groq') return ai.testarTexto(qual);
     if (qual === 'youtube') return `YouTube OK: ${(await ai.metricasYoutube('curiosidades', 7)).length} vídeos encontrados.`;
     if (qual === 'zernio') return `Zernio OK: ${(await zernio.contas()).length} conta(s) conectada(s).`;
     if (qual === 'ffmpeg') {

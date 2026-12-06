@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Config, NomeChave, Projeto, Resumo } from '../shared/types';
+import { MODELO_GROQ_PADRAO, modeloGroqAtual } from '../shared/groq';
 
 const base = (): string => app.getPath('userData');
 export const pastaProjetos = (): string => join(base(), 'projetos');
@@ -58,7 +59,7 @@ export function exigirChave(nome: NomeChave, rotulo: string): string {
 const PADRAO: Omit<Config, 'chaves'> = {
   provedorTexto: 'gemini',
   modeloGemini: 'gemini-flash-latest',
-  modeloGroq: 'llama-3.3-70b-versatile',
+  modeloGroq: MODELO_GROQ_PADRAO,
   provedorImagem: 'pollinations',
   modeloPollinations: 'flux',
   provedorVoz: 'edge',
@@ -73,7 +74,7 @@ export function lerConfig(): Config {
   const c = lerJson(join(base(), 'config.json'), PADRAO);
   const salvas = lerChaves();
   const chaves = Object.fromEntries(NOMES.map((n) => [n, Boolean(salvas[n])])) as Record<NomeChave, boolean>;
-  return { ...c, pastaSaida: c.pastaSaida || join(app.getPath('videos'), 'HISTORIEI Studio'), chaves };
+  return { ...c, modeloGroq: modeloGroqAtual(c.modeloGroq), pastaSaida: c.pastaSaida || join(app.getPath('videos'), 'HISTORIEI Studio'), chaves };
 }
 
 export function salvarConfig(parcial: Partial<Config>): Config {

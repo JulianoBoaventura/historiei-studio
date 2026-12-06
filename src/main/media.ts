@@ -1,4 +1,5 @@
 // Imagens (Pollinations / Cloudflare / Gemini), voz (Edge TTS grátis / ElevenLabs) e transcrição (Groq Whisper).
+import { WHISPER_GROQ, erroDeModelo } from '../shared/groq';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -172,14 +173,22 @@ export function distribuir(texto: string, dur: number): Palavra[] {
 // ---------- transcrição ----------
 export async function transcrever(arquivo: string): Promise<{ texto: string; palavras: Palavra[] }> {
   const key = exigirChave('groq', 'Groq (transcrição grátis)');
-  const fd = new FormData();
-  fd.append('file', new Blob([readFileSync(arquivo)]), basename(arquivo));
-  fd.append('model', 'whisper-large-v3-turbo');
-  fd.append('language', 'pt');
-  fd.append('response_format', 'verbose_json');
-  fd.append('timestamp_granularities[]', 'word');
-  const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
-  const d = await r.json();
+  const enviar = async (modelo: string): Promise<{ r: Response; d: any }> => {
+    const fd = new FormData();
+    fd.append('file', new Blob([readFileSync(arquivo)]), basename(arquivo));
+    fd.append('model', modelo);
+    fd.append('language', 'pt');
+    fd.append('response_format', 'verbose_json');
+    fd.append('timestamp_granularities[]', 'word');
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
+    return { r, d: await r.json().catch(() => ({})) };
+  };
+  // Tenta o Whisper turbo; se o Groq tiver desligado esse modelo, usa o próximo da lista.
+  let { r, d } = await enviar(WHISPER_GROQ[0]);
+  for (const alt of WHISPER_GROQ.slice(1)) {
+    if (r.ok || !erroDeModelo(r.status, String(d.error?.message ?? ''))) break;
+    ({ r, d } = await enviar(alt));
+  }
   if (!r.ok) throw new Error(`Transcrição: ${d.error?.message ?? r.status}`);
   return { texto: String(d.text ?? '').trim(), palavras: (d.words ?? []).map((w: { word: string; start: number; end: number }) => ({ t: w.word.trim(), s: w.start, e: w.end })) };
 }
