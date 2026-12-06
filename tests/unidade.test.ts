@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEncryptionAvailable: () => false } }));
 import { corAss, gerarAss } from '../src/main/legenda';
 import { movimentoFiltro, quadros } from '../src/main/render';
-import { palavrasDoEdge, distribuir } from '../src/main/media';
+import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
 import { extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
 import { montarLegenda } from '../src/main/zernio';
 import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
@@ -85,5 +85,16 @@ describe('groq', () => {
     expect(erroDeModelo(404, 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.')).toBe(true);
     expect(erroDeModelo(400, 'The model `x` has been decommissioned and is no longer supported.')).toBe(true);
     expect(erroDeModelo(401, 'Invalid API Key')).toBe(false);
+  });
+});
+
+describe('pollinations', () => {
+  it('lê o tempo de espera do limite grátis', () => {
+    const corpo = '{"status":402,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 image every 45 seconds per IP. Retry after 35s"}}';
+    expect(esperaPollinations(402, corpo, null)).toBe(35);
+    expect(esperaPollinations(402, corpo, '20')).toBe(20);
+    expect(esperaPollinations(429, '', null)).toBe(45);
+    expect(esperaPollinations(400, 'bad', null)).toBeUndefined();
+    expect(esperaPollinations(402, 'payment required for model', null)).toBeUndefined();
   });
 });

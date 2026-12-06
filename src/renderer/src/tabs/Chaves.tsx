@@ -20,7 +20,7 @@ const SERVICOS: Servico[] = [
   { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'groq', opcional: true },
   { chave: 'youtube', nome: 'YouTube Data API', para: 'Métricas reais do que está em alta', gratis: 'Grátis: cerca de 100 pesquisas por dia', link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', teste: 'youtube', opcional: true },
   { chave: 'zernio', nome: 'Zernio', para: 'Postar e agendar no TikTok, Instagram, YouTube', gratis: 'Conforme seu plano na Zernio', link: 'https://zernio.com', teste: 'zernio' },
-  { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Funciona sem chave; a chave grátis tira a fila', link: 'https://pollinations.ai', opcional: true },
+  { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Sem chave: 1 imagem a cada 45 s. Com chave: sem fila', link: 'https://enter.pollinations.ai', opcional: true },
   { chave: 'cloudflare', nome: 'Cloudflare Workers AI', para: 'Imagens FLUX rápidas', gratis: 'Grátis: cerca de 100+ imagens por dia', link: 'https://dash.cloudflare.com/profile/api-tokens', opcional: true },
   { chave: 'elevenlabs', nome: 'ElevenLabs', para: 'Voz premium (opcional)', gratis: 'Grátis: 10 mil caracteres por mês', link: 'https://elevenlabs.io/app/settings/api-keys', opcional: true },
 ];
