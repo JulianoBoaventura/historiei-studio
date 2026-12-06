@@ -19,9 +19,25 @@ const midiaDir = (p: Projeto): string => {
 const stamp = (): string => Date.now().toString(36);
 
 // ---------- imagens ----------
-export function promptCompleto(p: Projeto, c: Cena): string {
+export function promptCompleto(p: Projeto, c: Cena, estilo = p.estiloVisual): string {
   const composicao = p.formato === '9:16' ? 'vertical composition, subject centered' : p.formato === '1:1' ? 'square composition' : 'widescreen composition';
-  return [c.prompt || limparFala(c.texto), p.estiloVisual, `${composicao}, sharp focus, no text, no letters, no watermark`].filter(Boolean).join(', ');
+  return [c.prompt || limparFala(c.texto), estilo, `${composicao}, sharp focus, no text, no letters, no watermark`].filter(Boolean).join(', ');
+}
+
+/** Cena usada na prévia dos estilos quando o projeto ainda não tem cenas. */
+export const CENA_PREVIA = 'a young man with short brown hair, white shirt and dark tie, carrying a stack of papers, walking through a cozy office with a window, full body';
+
+/** Semente fixa por projeto: as prévias de todos os estilos mostram a mesma cena. */
+export function sementeDoProjeto(id: string): number {
+  let h = 2166136261;
+  for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return (h >>> 0) % 1e9;
+}
+
+/** Gera uma imagem de amostra da cena num estilo (para comparar os estilos antes de usar). */
+export async function previaEstilo(p: Projeto, c: Cena | null, estilo: string): Promise<string> {
+  const cena: Cena = c && (c.prompt || c.texto) ? c : { id: 'previa', texto: '', prompt: CENA_PREVIA, duracao: 3, movimento: 'parado', transicao: 'corte' };
+  return gerarImagem(p, cena, { estilo, seed: sementeDoProjeto(p.id), prefixo: 'previa' });
 }
 
 async function imagemCloudflare(conta: string, prompt: string, seed: number): Promise<Buffer> {
@@ -91,11 +107,11 @@ async function imagemPollinations(prompt: string, w: number, h: number, seed: nu
   throw new LimitePollinations(`Pollinations está no limite grátis agora (${ultimo.slice(0, 120)}). Espere 1 minuto e clique em "Gerar o que falta" de novo.`);
 }
 
-export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
+export async function gerarImagem(p: Projeto, c: Cena, op: { estilo?: string; seed?: number; prefixo?: string } = {}): Promise<string> {
   const cfg = lerConfig();
   const [w, h] = DIMENSOES[p.formato];
-  const prompt = promptCompleto(p, c);
-  const seed = Math.floor(Math.random() * 1e9);
+  const prompt = promptCompleto(p, c, op.estilo ?? p.estiloVisual);
+  const seed = op.seed ?? Math.floor(Math.random() * 1e9);
   let buf: Buffer;
   if (cfg.provedorImagem === 'cloudflare') {
     const conta = cfg.cloudflareConta.trim();
@@ -125,7 +141,7 @@ export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
     }
   }
   const ext = buf.subarray(0, 4).toString('hex') === '89504e47' ? '.png' : '.jpg';
-  const arq = join(midiaDir(p), `img-${c.id}-${stamp()}${ext}`);
+  const arq = join(midiaDir(p), `${op.prefixo ?? 'img'}-${c.id}-${stamp()}${ext}`);
   writeFileSync(arq, buf);
   return arq;
 }

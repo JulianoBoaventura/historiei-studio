@@ -80,6 +80,8 @@ export interface Projeto {
   grao: number; // 0..30
   vinheta: boolean;
   estiloVisual: string; // sufixo aplicado a todos os prompts de imagem
+  /** prévia de cada estilo (nome do estilo → imagem de amostra) */
+  previasEstilo?: Record<string, string>;
   roteiro: string;
   /** respostas das perguntas que a IA fez antes de escrever o roteiro */
   briefing?: Record<string, string>;

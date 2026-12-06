@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Config, NomeChave, Projeto, Resumo } from '../shared/types';
+import { estiloPorNome } from '../shared/estilos-animacao';
 import { MODELO_GROQ_PADRAO, modeloGroqAtual } from '../shared/groq';
 
 const base = (): string => app.getPath('userData');
@@ -129,7 +130,7 @@ export function novoProjeto(nome: string, nicho = ''): Projeto {
     filtro: 'cinema',
     grao: 8,
     vinheta: true,
-    estiloVisual: 'fotografia cinematográfica realista, 35mm, luz dramática, névoa leve, alto detalhe',
+    estiloVisual: estiloPorNome('Documentário')?.prompt ?? '',
     roteiro: '',
     skills: [],
     legendaPost: '',

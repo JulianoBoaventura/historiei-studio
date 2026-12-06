@@ -1,5 +1,11 @@
 # Novidades
 
+## 0.3.0
+- 10 estilos de animação para as imagens (os mesmos do reel): Massinha, Anime, Pixel Art, Vetor plano, Quadrinhos, Animação 3D, Desenho animado, Low-poly retrô, Livro ilustrado e Blocos de brinquedo. Os estilos antigos (Documentário, Pintura, Sombrio, Futurista) continuam.
+- Aba Visual da Edição com cartões de estilo: clique para usar, "👁 Prévia" gera a cena escolhida naquele estilo (mesma semente em todos, para comparar lado a lado) e "👁 Prévia dos 10" gera todos de uma vez.
+- "🔁 Refazer imagens no estilo" troca as imagens de todas as cenas pelo estilo novo.
+- O chat pergunta o estilo com os 10 novos e a IA só repete o personagem fixo nos prompts; o estilo escolhido nas perguntas não é mais trocado pelo da IA.
+
 ## 0.2.0
 - Chat pergunta antes de montar: depois do tema, a IA mostra o que está em alta e 3 ideias e faz perguntas com botões (qual ideia, perguntas do próprio tema, entonação do locutor, voz, tipo de imagem, como as imagens se mexem, troca de cenas, estilo de legenda e duração). Tudo com opção "Outra…". As respostas já ajustam a voz, o estilo das imagens, a legenda e o ritmo na Edição.
 - Roteiro de nível profissional: gancho nos 3 primeiros segundos, contexto com data e local, atos que sobem a tensão, virada, dado forte e final em loop, frases curtas para o ouvido, pausas dramáticas marcadas e palavras-chave. Botões: Gancho mais forte, Mais suspense, Encurtar 20%, Outra ideia.

@@ -6,6 +6,7 @@ import { aoProgresso, chamar, novoId, urlMidia } from '../api';
 import { useApp } from '../App';
 import { Player, cenaNoTempo, inicios } from '../Player';
 import { PRESETS_LEGENDA, estiloLegenda, limparFala, partesDaFala } from '../../../shared/estilo';
+import { ESTILOS_IMAGEM, estiloDoTexto, type EstiloImagem } from '../../../shared/estilos-animacao';
 
 const MOVIMENTOS: Array<[Movimento, string]> = [
   ['zoom-in', 'Zoom entrando'],
@@ -33,15 +34,6 @@ const FILTROS: Array<[Filtro, string]> = [
   ['vintage', 'Vintage'],
 ];
 const FONTES = ['Arial Black', 'Impact', 'Segoe UI Black', 'Segoe UI', 'Bahnschrift', 'Franklin Gothic Medium', 'Verdana', 'Tahoma', 'Georgia', 'Cambria', 'Trebuchet MS', 'Calibri', 'Courier New', 'Comic Sans MS'];
-const ESTILOS: Array<[string, string]> = [
-  ['Documentário', 'cinematic realistic documentary photo, 35mm film, dramatic lighting, light fog, film grain, teal and amber, highly detailed'],
-  ['Anime', 'anime style illustration, vibrant colors, detailed background, studio quality, dramatic lighting'],
-  ['3D cartoon', '3D animated movie style, Pixar-like, soft lighting, expressive characters, vibrant'],
-  ['Desenho', 'hand-drawn 2D cartoon, bold outlines, flat colors, storybook style'],
-  ['Pintura', 'classical oil painting, rich textures, dramatic chiaroscuro, museum quality'],
-  ['Sombrio', 'dark moody horror atmosphere, low key lighting, desaturated, cinematic, eerie fog'],
-  ['Futurista', 'futuristic sci-fi concept art, neon lights, cinematic, ultra detailed'],
-];
 
 type Painel = 'cena' | 'voz' | 'legenda' | 'visual' | 'musica' | 'roteiro';
 
@@ -223,6 +215,46 @@ export function Edicao(): React.JSX.Element {
     setLote(null);
     if (!erros) avisar('Imagens e vozes prontas. Dê play para ver a prévia.', 'ok');
     else if (seguidos < 3) avisar(`${erros} item(ns) falharam. Clique em "Gerar o que falta" de novo para tentar só os que faltam.`, 'erro');
+  }
+
+  // ---------- estilos de animação ----------
+  const previa = (e: EstiloImagem): Promise<unknown> =>
+    ocupar(`previa-${e.nome}`, 'prévia', async () => {
+      const arq = await chamar<string>('estilo.previa', p, sel, e.prompt);
+      mudar((x) => ({ ...x, previasEstilo: { ...x.previasEstilo, [e.nome]: arq } }));
+      return true;
+    });
+
+  async function previaDeTodos(): Promise<void> {
+    const pend = ESTILOS_IMAGEM.filter((e) => e.animacao && !p.previasEstilo?.[e.nome]);
+    if (!pend.length) return avisar('Os 10 estilos já têm prévia. Use "Refazer prévia" em um deles para gerar de novo.', 'ok');
+    cancelarLote.current = false;
+    const lento = config.provedorImagem === 'pollinations' && !config.chaves.pollinations;
+    let seguidos = 0;
+    for (let k = 0; k < pend.length; k++) {
+      if (cancelarLote.current) break;
+      setLote({ etapa: lento ? 'Prévias dos estilos (grátis: 1 a cada 45 s)' : 'Prévias dos estilos', atual: k, total: pend.length });
+      seguidos = (await previa(pend[k])) === undefined ? seguidos + 1 : 0;
+      if (seguidos >= 3) break;
+    }
+    setLote(null);
+    if (!seguidos) avisar('Prévias prontas. Clique no estilo que mais gostou para usar.', 'ok');
+  }
+
+  async function refazerImagens(): Promise<void> {
+    const alvo = p.cenas.filter((c) => c.midiaTipo !== 'video');
+    if (!alvo.length) return avisar('Não há cenas com imagem para refazer.', 'info');
+    if (!confirm(`Refazer as imagens de ${alvo.length} cena(s) com o estilo escolhido? As imagens atuais serão trocadas.`)) return;
+    cancelarLote.current = false;
+    let seguidos = 0;
+    for (let k = 0; k < alvo.length; k++) {
+      if (cancelarLote.current) break;
+      setLote({ etapa: 'Refazendo imagens no novo estilo', atual: k, total: alvo.length });
+      seguidos = (await gerarImagem(alvo[k])) === undefined ? seguidos + 1 : 0;
+      if (seguidos >= 3) break;
+    }
+    setLote(null);
+    if (!seguidos) avisar('Imagens refeitas no novo estilo.', 'ok');
   }
 
   async function importar(c: Cena): Promise<void> {
@@ -665,17 +697,58 @@ export function Edicao(): React.JSX.Element {
 
           {painel === 'visual' && (
             <>
-              <label className="campo">
-                <span>Estilo das imagens (somado a todos os prompts)</span>
-                <div className="chips">
-                  {ESTILOS.map(([n, v]) => (
-                    <button key={n} className={`chip ${p.estiloVisual === v ? 'ativa' : ''}`} onClick={() => set('estiloVisual', v)}>
-                      {n}
-                    </button>
-                  ))}
+              <div className="campo">
+                <span>Estilo de animação das imagens</span>
+                <div className="fraco" style={{ margin: '2px 0 8px' }}>
+                  Clique num estilo para usar. &ldquo;Prévia&rdquo; gera {sel ? `a cena ${idxSel + 1}` : 'uma cena de exemplo'} nesse estilo, sempre com a mesma semente, para comparar.
                 </div>
+                {[
+                  ['10 estilos de animação', ESTILOS_IMAGEM.filter((e) => e.animacao)],
+                  ['Outros estilos', ESTILOS_IMAGEM.filter((e) => !e.animacao)],
+                ].map(([titulo, lista]) => (
+                  <div key={titulo as string}>
+                    <div className="fraco" style={{ margin: '8px 0 6px', fontWeight: 600 }}>
+                      {titulo as string}
+                    </div>
+                    <div className="estilos">
+                      {(lista as EstiloImagem[]).map((e) => {
+                        const prev = p.previasEstilo?.[e.nome];
+                        const ativo = estiloDoTexto(p.estiloVisual)?.nome === e.nome;
+                        const gerando = !!ocupadas[`previa-${e.nome}`];
+                        return (
+                          <div key={e.nome} className={`estilo ${ativo ? 'ativa' : ''}`} title={e.dica} onClick={() => set('estiloVisual', e.prompt)}>
+                            <div
+                              className="estilo-img"
+                              style={{
+                                aspectRatio: p.formato === '9:16' ? '9 / 16' : p.formato === '1:1' ? '1 / 1' : '16 / 9',
+                                ...(prev ? { backgroundImage: `url("${urlMidia(prev)}")` } : { background: `linear-gradient(135deg, ${e.cores[0]}, ${e.cores[1]})` }),
+                              }}
+                            >
+                              {!prev && <span className="estilo-emoji">{e.emoji}</span>}
+                              {gerando && <div className="estilo-gerando">⏳ gerando…</div>}
+                              {ativo && <div className="estilo-check">✓ em uso</div>}
+                            </div>
+                            <div className="estilo-nome">{e.nome}</div>
+                            <button className="btn peq" disabled={gerando || !!lote} onClick={(ev) => (ev.stopPropagation(), void previa(e))}>
+                              👁 {prev ? 'Refazer prévia' : 'Prévia'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <div className="grade2" style={{ margin: '10px 0' }}>
+                  <button className="btn" disabled={!!lote} onClick={() => void previaDeTodos()} title="Gera uma prévia de cada um dos 10 estilos de animação">
+                    👁 Prévia dos 10
+                  </button>
+                  <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void refazerImagens()} title="Gera de novo a imagem de todas as cenas no estilo em uso">
+                    🔁 Refazer imagens no estilo
+                  </button>
+                </div>
+                <span className="fraco">Texto do estilo (somado a todos os prompts, pode editar)</span>
                 <textarea rows={3} value={p.estiloVisual} onChange={(e) => set('estiloVisual', e.target.value)} />
-              </label>
+              </div>
               <label className="campo">
                 <span>Filtro de cor</span>
                 <select value={p.filtro} onChange={(e) => set('filtro', e.target.value as Filtro)}>
