@@ -2,7 +2,8 @@
 
 export type Formato = '9:16' | '16:9' | '1:1';
 export type Movimento = 'zoom-in' | 'zoom-out' | 'pan-esq' | 'pan-dir' | 'sobe' | 'tremor' | 'parado';
-export type Transicao = 'corte' | 'fade' | 'flash';
+/** Entrada da cena. 'fade' é o nome antigo de 'preto' (projetos de antes da 0.1.4). */
+export type Transicao = 'corte' | 'dissolver' | 'preto' | 'flash' | 'deslizar' | 'zoom' | 'fade';
 export type Filtro = 'nenhum' | 'cinema' | 'quente' | 'frio' | 'pb' | 'vintage';
 export type PosicaoLegenda = 'baixo' | 'meio' | 'cima';
 
@@ -10,6 +11,7 @@ export interface Palavra {
   t: string; // texto
   s: number; // início em segundos (relativo à cena)
   e: number; // fim em segundos
+  k?: boolean; // palavra-chave (marcada com *asteriscos* na fala): cor própria na legenda
 }
 
 export interface Cena {
@@ -39,6 +41,18 @@ export interface EstiloLegenda {
   posicao: PosicaoLegenda;
   palavrasPorLinha: number;
   maiusculas: boolean;
+  // opções novas (0.1.4); projetos antigos recebem os padrões em estiloLegenda()
+  /** altura do centro da legenda, em % da tela (0 = topo) */
+  altura?: number;
+  fundo?: 'nenhum' | 'caixa' | 'caixaPalavra';
+  corFundo?: string;
+  opacidadeFundo?: number; // 0..1
+  sombra?: number; // 0..10
+  animacao?: 'nenhuma' | 'pop' | 'pulo';
+  escalaDestaque?: number; // % da palavra falada (100..140)
+  espacoLetras?: number; // -2..10
+  revelar?: boolean; // as próximas palavras só aparecem quando são faladas
+  corChave?: string; // cor das *palavras-chave*
 }
 
 export interface Projeto {
@@ -56,6 +70,10 @@ export interface Projeto {
   volumeMusica: number; // 0..1
   abaixarMusicaNaFala: boolean;
   legenda: EstiloLegenda;
+  /** duração das transições entre cenas (s) */
+  transicaoSeg?: number;
+  /** respiro depois de cada fala, antes da próxima cena (s) */
+  respiro?: number;
   filtro: Filtro;
   grao: number; // 0..30
   vinheta: boolean;

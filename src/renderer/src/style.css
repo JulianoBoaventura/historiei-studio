@@ -93,7 +93,14 @@ label.campo > span { display: block; font-size: 12px; color: var(--fraco); margi
 .player { position: relative; background: #000; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 30px #0009; }
 .player img, .player video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: center; }
 .player .vinheta { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, #000a 100%); pointer-events: none; }
-.player .leg { position: absolute; left: 6%; right: 6%; text-align: center; font-weight: 900; line-height: 1.15; pointer-events: none; }
+.player .leg { position: absolute; left: 6%; right: 6%; text-align: center; font-weight: 900; line-height: 1.3; pointer-events: none; }
+.player .leg-linha { border-radius: 6px; }
+@keyframes leg-pop { from { font-size: calc(var(--esc) * 82%); } }
+@keyframes leg-pulo { from { font-size: calc((var(--esc) + 0.18) * 100%); } }
+.preset-leg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+.preset-leg button { background: #1d2230; border: 1px solid var(--borda); border-radius: 8px; padding: 8px 4px; cursor: pointer; font-weight: 900; font-size: 13px; color: #fff; }
+.preset-leg button:hover { border-color: var(--acento); }
+.dica { font-size: 12px; color: var(--fraco); background: var(--painel2); border-radius: 6px; padding: 6px 8px; margin: 4px 0 12px; }
 .player .carimbo { position: absolute; left: 6%; top: 9%; background: #0009; padding: 2px 8px; font-family: 'Courier New', monospace; font-weight: 700; color: #fff; }
 .player .semimg { position: absolute; inset: 0; display: grid; place-items: center; color: #666; text-align: center; padding: 20px; }
 .controles { display: flex; gap: 8px; align-items: center; width: min(100%, 640px); }

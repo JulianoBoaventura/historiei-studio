@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEncryptionAvailable: () => false } }));
-import { corAss, gerarAss } from '../src/main/legenda';
+import { corAss, gerarAss, textoGrupo } from '../src/main/legenda';
+import { duracaoTransicao, estiloLegenda, limparFala, palavrasChave, partesDaFala } from '../src/shared/estilo';
+import { lerSilencioInicial } from '../src/main/media';
 import { movimentoFiltro, quadros } from '../src/main/render';
 import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
 import { deveTrocarProvedor, extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
@@ -66,7 +68,7 @@ describe('postagem e prévia', () => {
     const cenas = [{ duracao: 2 }, { duracao: 3 }] as never;
     expect(cenaNoTempo(cenas, 2.5)).toEqual({ i: 1, local: 0.5 });
     const l = legendaNoTempo([{ t: 'a', s: 0, e: 0.4 }, { t: 'b', s: 0.4, e: 0.8 }, { t: 'c', s: 0.8, e: 1 }], 2, 0.5, 2);
-    expect(l).toEqual({ grupo: ['a', 'b'], ativa: 1 });
+    expect({ grupo: l?.grupo.map((p) => p.t), ativa: l?.ativa }).toEqual({ grupo: ['a', 'b'], ativa: 1 });
   });
 });
 
@@ -105,5 +107,57 @@ describe('reserva de IA', () => {
     expect(deveTrocarProvedor({ status: 503 })).toBe(true);
     expect(deveTrocarProvedor({ status: 400 })).toBe(false);
     expect(deveTrocarProvedor(new Error('x'))).toBe(false);
+  });
+});
+
+describe('fala', () => {
+  it('divide nas pausas dramáticas', () => {
+    expect(partesDaFala('Existe um som [pausa] tão baixo [pausa longa] que... [pausa 1,5s]')).toEqual([
+      { texto: 'Existe um som', pausa: 0.7 },
+      { texto: 'tão baixo', pausa: 1.2 },
+      { texto: 'que...', pausa: 1.5 },
+    ]);
+    expect(partesDaFala('[pausa curta] Oi')).toEqual([{ texto: '', pausa: 0.35 }, { texto: 'Oi', pausa: 0 }]);
+  });
+  it('limpa marcadores e acha palavras-chave', () => {
+    expect(limparFala('Um *som  secreto* [pausa] aqui')).toBe('Um som secreto aqui');
+    expect([...palavrasChave('Um *som secreto* e *1912*')]).toEqual(['som', 'secreto', '1912']);
+  });
+  it('lê o silêncio inicial do silencedetect', () => {
+    expect(lerSilencioInicial('[silencedetect] silence_start: 0\n[silencedetect] silence_end: 0.412 | silence_duration: 0.412')).toBeCloseTo(0.412);
+    expect(lerSilencioInicial('[silencedetect] silence_start: 1.2\n[silencedetect] silence_end: 1.5')).toBe(0);
+  });
+});
+
+describe('legenda nova', () => {
+  it('estilos antigos ganham os padrões novos', () => {
+    const e = estiloLegenda({ ...est, posicao: 'baixo' });
+    expect(e.altura).toBe(80);
+    expect(e.fundo).toBe('nenhum');
+  });
+  it('separa as palavras com espaço e esconde as próximas ao revelar', () => {
+    const g = [{ t: 'Existe', s: 0, e: 0.3 }, { t: 'um', s: 0.3, e: 0.5 }, { t: 'som', s: 0.5, e: 0.9, k: true }];
+    const t = textoGrupo(g, 0, estiloLegenda({ ...est, revelar: true }));
+    expect(t).toMatch(/EXISTE \{[^}]*\\alpha&HFF&[^}]*\}UM \{/);
+    expect(textoGrupo(g, 1, estiloLegenda(est))).toContain(corAss('#FF3B30'));
+  });
+  it('caixa na palavra gera uma camada a mais', () => {
+    const ass = gerarAss([{ duracao: 1, palavras: [{ t: 'a', s: 0, e: 0.5 }] }], { ...est, fundo: 'caixaPalavra' }, 1080, 1920);
+    expect(ass.split('\n').filter((l) => l.startsWith('Dialogue: 0'))).toHaveLength(1);
+  });
+});
+
+describe('transições', () => {
+  const cenas = [
+    { transicao: 'corte' as const, duracao: 3 },
+    { transicao: 'dissolver' as const, duracao: 3 },
+    { transicao: 'corte' as const, duracao: 3 },
+    { transicao: 'flash' as const, duracao: 0.3 },
+  ];
+  it('duração limitada pela cena e zero no corte', () => {
+    expect(duracaoTransicao({}, cenas, 0)).toBe(0);
+    expect(duracaoTransicao({ transicaoSeg: 0.3 }, cenas, 1)).toBeCloseTo(0.3);
+    expect(duracaoTransicao({}, cenas, 2)).toBe(0);
+    expect(duracaoTransicao({ transicaoSeg: 1 }, cenas, 3)).toBeCloseTo(0.133, 2);
   });
 });

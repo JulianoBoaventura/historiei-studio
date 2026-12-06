@@ -1,10 +1,11 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import type { Cena, Exportacao, Filtro, Formato, Movimento, PosicaoLegenda, Progresso, Projeto, Transicao } from '../../../shared/types';
+import type { Cena, Exportacao, Filtro, Formato, Movimento, Progresso, Projeto, Transicao } from '../../../shared/types';
 import { VOZES_PT } from '../../../shared/types';
 import { aoProgresso, chamar, novoId, urlMidia } from '../api';
 import { useApp } from '../App';
 import { Player, cenaNoTempo, inicios } from '../Player';
+import { PRESETS_LEGENDA, estiloLegenda } from '../../../shared/estilo';
 
 const MOVIMENTOS: Array<[Movimento, string]> = [
   ['zoom-in', 'Zoom entrando'],
@@ -16,9 +17,12 @@ const MOVIMENTOS: Array<[Movimento, string]> = [
   ['parado', 'Parado'],
 ];
 const TRANSICOES: Array<[Transicao, string]> = [
+  ['dissolver', 'Dissolver (suave)'],
   ['corte', 'Corte seco'],
-  ['fade', 'Fade'],
+  ['preto', 'Escurecer'],
   ['flash', 'Flash branco'],
+  ['deslizar', 'Deslizar'],
+  ['zoom', 'Zoom'],
 ];
 const FILTROS: Array<[Filtro, string]> = [
   ['nenhum', 'Nenhum'],
@@ -28,7 +32,7 @@ const FILTROS: Array<[Filtro, string]> = [
   ['pb', 'Preto e branco'],
   ['vintage', 'Vintage'],
 ];
-const FONTES = ['Arial Black', 'Impact', 'Segoe UI Black', 'Montserrat', 'Bebas Neue', 'Verdana', 'Georgia', 'Trebuchet MS', 'Comic Sans MS'];
+const FONTES = ['Arial Black', 'Impact', 'Segoe UI Black', 'Segoe UI', 'Bahnschrift', 'Franklin Gothic Medium', 'Verdana', 'Tahoma', 'Georgia', 'Cambria', 'Trebuchet MS', 'Calibri', 'Courier New', 'Comic Sans MS'];
 const ESTILOS: Array<[string, string]> = [
   ['Documentário', 'cinematic realistic documentary photo, 35mm film, dramatic lighting, light fog, film grain, teal and amber, highly detailed'],
   ['Anime', 'anime style illustration, vibrant colors, detailed background, studio quality, dramatic lighting'],
@@ -65,6 +69,7 @@ export function Edicao(): React.JSX.Element {
   const [exportando, setExportando] = useState<Progresso | null>(null);
   const [zoom, setZoom] = useState(28);
   const arrastando = useRef<number | null>(null);
+  const campoFala = useRef<HTMLTextAreaElement>(null);
   const cancelarLote = useRef(false);
 
   const total = p.cenas.reduce((s, c) => s + c.duracao, 0);
@@ -119,6 +124,24 @@ export function Edicao(): React.JSX.Element {
   const mudarCena = (id: string, patch: Partial<Cena>): void => mudar((x) => ({ ...x, cenas: x.cenas.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const set = <K extends keyof Projeto>(k: K, v: Projeto[K]): void => mudar((x) => ({ ...x, [k]: v }));
   const setLeg = (patch: Partial<Projeto['legenda']>): void => mudar((x) => ({ ...x, legenda: { ...x.legenda, ...patch } }));
+  const leg = estiloLegenda(p.legenda);
+
+  /** Insere um marcador na fala onde está o cursor (ex.: [pausa]). */
+  function inserirNaFala(c: Cena, marca: string): void {
+    const el = campoFala.current;
+    const ini = el?.selectionStart ?? c.texto.length;
+    const fim = el?.selectionEnd ?? ini;
+    const sel = c.texto.slice(ini, fim);
+    const novo = marca === '*' ? `${c.texto.slice(0, ini)}*${sel || 'palavra'}*${c.texto.slice(fim)}` : `${c.texto.slice(0, ini).trimEnd()} ${marca} ${c.texto.slice(fim).trimStart()}`.trim();
+    mudarCena(c.id, { texto: novo });
+    requestAnimationFrame(() => el?.focus());
+  }
+
+  async function deixarFluido(): Promise<void> {
+    mudar((x) => ({ ...x, respiro: x.respiro ?? 0.12, transicaoSeg: x.transicaoSeg ?? 0.3, cenas: x.cenas.map((c) => ({ ...c, transicao: c.transicao === 'corte' || c.transicao === 'fade' ? 'dissolver' : c.transicao })) }));
+    avisar('Transições suaves ligadas. Refazendo as vozes sem os silêncios do começo e do fim…', 'info');
+    await gerarTudo(true);
+  }
 
   function selecionar(c: Cena): void {
     setSelId(c.id);
@@ -194,7 +217,7 @@ export function Edicao(): React.JSX.Element {
   }
 
   function novaCena(depoisDe = idxSel): void {
-    const c: Cena = { id: novoId(), texto: '', prompt: '', duracao: 4, movimento: 'zoom-in', transicao: 'corte' };
+    const c: Cena = { id: novoId(), texto: '', prompt: '', duracao: 4, movimento: 'zoom-in', transicao: 'dissolver' };
     mudar((x) => {
       const cenas = [...x.cenas];
       cenas.splice(depoisDe + 1, 0, c);
@@ -375,8 +398,25 @@ export function Edicao(): React.JSX.Element {
                 </div>
                 <label className="campo">
                   <span>Fala do locutor</span>
-                  <textarea rows={4} value={sel.texto} onChange={(e) => mudarCena(sel.id, { texto: e.target.value })} />
+                  <textarea ref={campoFala} rows={4} value={sel.texto} onChange={(e) => mudarCena(sel.id, { texto: e.target.value })} />
                 </label>
+                <div className="linha wrap" style={{ gap: 4, marginTop: -6, marginBottom: 6 }}>
+                  <button className="btn peq" title="Pausa dramática de 0,7 s (vira silêncio de verdade na voz)" onClick={() => inserirNaFala(sel, '[pausa]')}>
+                    + pausa
+                  </button>
+                  <button className="btn peq" title="Pausa curta de 0,35 s" onClick={() => inserirNaFala(sel, '[pausa curta]')}>
+                    + pausa curta
+                  </button>
+                  <button className="btn peq" title="Pausa longa de 1,2 s" onClick={() => inserirNaFala(sel, '[pausa longa]')}>
+                    + pausa longa
+                  </button>
+                  <button className="btn peq" title="Selecione uma palavra e clique: ela fica com cor de destaque na legenda" onClick={() => inserirNaFala(sel, '*')}>
+                    ★ destacar
+                  </button>
+                </div>
+                <div className="dica">
+                  <b>[pausa]</b> vira um silêncio real na narração. <b>*palavra*</b> fica com a cor de palavra-chave na legenda.
+                </div>
                 {sel.audio && sel.vozDe !== undefined && sel.vozDe !== sel.texto && <div className="aviso">A fala mudou. Gere a voz de novo.</div>}
                 <div className="linha wrap" style={{ marginBottom: 12 }}>
                   <button className="btn" disabled={!!ocupadas[sel.id] || !sel.texto.trim()} onClick={() => void gerarVoz(sel)}>
@@ -474,61 +514,131 @@ export function Edicao(): React.JSX.Element {
               <button className="btn" disabled={!!lote || !p.cenas.length} onClick={() => void gerarTudo(true)}>
                 🎙 Refazer todas as vozes
               </button>
-              <p className="fraco">A duração de cada cena se ajusta sozinha ao tamanho da fala.</p>
+              <p className="fraco">A duração de cada cena se ajusta sozinha ao tamanho da fala. O silêncio que a voz traz no começo e no fim é cortado, para a troca de cena ficar fluida.</p>
             </>
           )}
 
           {painel === 'legenda' && (
             <>
               <label className="linha" style={{ marginBottom: 10 }}>
-                <input type="checkbox" checked={p.legenda.ativa} onChange={(e) => setLeg({ ativa: e.target.checked })} /> Mostrar legenda palavra por palavra
+                <input type="checkbox" checked={leg.ativa} onChange={(e) => setLeg({ ativa: e.target.checked })} /> Mostrar legenda palavra por palavra
               </label>
+              <div className="fraco" style={{ marginBottom: 6 }}>
+                Estilos prontos
+              </div>
+              <div className="preset-leg">
+                {PRESETS_LEGENDA.map((pr) => {
+                  const e = estiloLegenda({ ...p.legenda, ...pr.estilo });
+                  return (
+                    <button
+                      key={pr.nome}
+                      onClick={() => setLeg(pr.estilo)}
+                      style={{ fontFamily: e.fonte, color: e.cor, textShadow: `0 1px 2px ${e.contorno}`, textTransform: e.maiusculas ? 'uppercase' : 'none', background: e.fundo === 'caixa' ? e.corFundo : undefined }}
+                    >
+                      {pr.nome.split(' ')[0]}{' '}
+                      <span style={{ color: e.destaque, background: e.fundo === 'caixaPalavra' ? e.corFundo : undefined, padding: '0 3px', borderRadius: 3 }}>{pr.nome.split(' ').slice(1).join(' ') || 'aqui'}</span>
+                    </button>
+                  );
+                })}
+              </div>
               <label className="campo">
                 <span>Fonte</span>
-                <select value={p.legenda.fonte} onChange={(e) => setLeg({ fonte: e.target.value })}>
-                  {FONTES.map((f) => (
+                <select value={leg.fonte} onChange={(e) => setLeg({ fonte: e.target.value })}>
+                  {[...new Set([leg.fonte, ...FONTES])].map((f) => (
                     <option key={f} value={f} style={{ fontFamily: f }}>
                       {f}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="campo">
-                <span>Tamanho: {p.legenda.tamanho}</span>
-                <input type="range" min={36} max={140} value={p.legenda.tamanho} onChange={(e) => setLeg({ tamanho: Number(e.target.value) })} />
-              </label>
               <div className="grade2">
                 <label className="campo">
-                  <span>Cor</span>
-                  <input type="color" value={p.legenda.cor} onChange={(e) => setLeg({ cor: e.target.value })} />
+                  <span>Tamanho: {leg.tamanho}</span>
+                  <input type="range" min={30} max={160} value={leg.tamanho} onChange={(e) => setLeg({ tamanho: Number(e.target.value) })} />
+                </label>
+                <label className="campo">
+                  <span>Palavras por vez: {leg.palavrasPorLinha}</span>
+                  <input type="range" min={1} max={8} value={leg.palavrasPorLinha} onChange={(e) => setLeg({ palavrasPorLinha: Number(e.target.value) })} />
+                </label>
+              </div>
+              <label className="campo">
+                <span>Altura na tela: {Math.round(leg.altura)}%</span>
+                <input type="range" min={8} max={92} value={leg.altura} onChange={(e) => setLeg({ altura: Number(e.target.value) })} />
+              </label>
+              <div className="linha" style={{ gap: 4, marginTop: -6, marginBottom: 10 }}>
+                <button className="btn peq" onClick={() => setLeg({ altura: 18, posicao: 'cima' })}>
+                  Em cima
+                </button>
+                <button className="btn peq" onClick={() => setLeg({ altura: 50, posicao: 'meio' })}>
+                  No meio
+                </button>
+                <button className="btn peq" onClick={() => setLeg({ altura: 78, posicao: 'baixo' })}>
+                  Embaixo
+                </button>
+              </div>
+              <div className="grade2">
+                <label className="campo">
+                  <span>Cor do texto</span>
+                  <input type="color" value={leg.cor} onChange={(e) => setLeg({ cor: e.target.value })} />
                 </label>
                 <label className="campo">
                   <span>Palavra falada</span>
-                  <input type="color" value={p.legenda.destaque} onChange={(e) => setLeg({ destaque: e.target.value })} />
+                  <input type="color" value={leg.destaque} onChange={(e) => setLeg({ destaque: e.target.value })} />
+                </label>
+                <label className="campo">
+                  <span>Palavras-chave *assim*</span>
+                  <input type="color" value={leg.corChave} onChange={(e) => setLeg({ corChave: e.target.value })} />
                 </label>
                 <label className="campo">
                   <span>Contorno</span>
-                  <input type="color" value={p.legenda.contorno} onChange={(e) => setLeg({ contorno: e.target.value })} />
+                  <input type="color" value={leg.contorno} onChange={(e) => setLeg({ contorno: e.target.value })} />
                 </label>
                 <label className="campo">
-                  <span>Espessura: {p.legenda.espessura}</span>
-                  <input type="range" min={0} max={12} value={p.legenda.espessura} onChange={(e) => setLeg({ espessura: Number(e.target.value) })} />
+                  <span>Espessura: {leg.espessura}</span>
+                  <input type="range" min={0} max={12} value={leg.espessura} onChange={(e) => setLeg({ espessura: Number(e.target.value) })} />
                 </label>
                 <label className="campo">
-                  <span>Posição</span>
-                  <select value={p.legenda.posicao} onChange={(e) => setLeg({ posicao: e.target.value as PosicaoLegenda })}>
-                    <option value="cima">Em cima</option>
-                    <option value="meio">No meio</option>
-                    <option value="baixo">Embaixo</option>
+                  <span>Sombra: {leg.sombra}</span>
+                  <input type="range" min={0} max={10} value={leg.sombra} onChange={(e) => setLeg({ sombra: Number(e.target.value) })} />
+                </label>
+                <label className="campo">
+                  <span>Fundo</span>
+                  <select value={leg.fundo} onChange={(e) => setLeg({ fundo: e.target.value as typeof leg.fundo })}>
+                    <option value="nenhum">Sem fundo</option>
+                    <option value="caixa">Faixa atrás da frase</option>
+                    <option value="caixaPalavra">Caixa na palavra falada</option>
                   </select>
                 </label>
                 <label className="campo">
-                  <span>Palavras por vez</span>
-                  <input type="number" min={1} max={8} value={p.legenda.palavrasPorLinha} onChange={(e) => setLeg({ palavrasPorLinha: Math.max(1, Number(e.target.value) || 1) })} />
+                  <span>Cor do fundo</span>
+                  <input type="color" value={leg.corFundo} disabled={leg.fundo === 'nenhum'} onChange={(e) => setLeg({ corFundo: e.target.value })} />
+                </label>
+                <label className="campo">
+                  <span>Opacidade do fundo: {Math.round(leg.opacidadeFundo * 100)}%</span>
+                  <input type="range" min={0.1} max={1} step={0.05} value={leg.opacidadeFundo} disabled={leg.fundo === 'nenhum'} onChange={(e) => setLeg({ opacidadeFundo: Number(e.target.value) })} />
+                </label>
+                <label className="campo">
+                  <span>Animação da palavra</span>
+                  <select value={leg.animacao} onChange={(e) => setLeg({ animacao: e.target.value as typeof leg.animacao })}>
+                    <option value="pop">Pop (cresce)</option>
+                    <option value="pulo">Pulo (encolhe)</option>
+                    <option value="nenhuma">Nenhuma</option>
+                  </select>
+                </label>
+                <label className="campo">
+                  <span>Zoom da palavra falada: {leg.escalaDestaque}%</span>
+                  <input type="range" min={100} max={140} value={leg.escalaDestaque} onChange={(e) => setLeg({ escalaDestaque: Number(e.target.value) })} />
+                </label>
+                <label className="campo">
+                  <span>Espaço entre letras: {leg.espacoLetras}</span>
+                  <input type="range" min={-2} max={10} value={leg.espacoLetras} onChange={(e) => setLeg({ espacoLetras: Number(e.target.value) })} />
                 </label>
               </div>
               <label className="linha">
-                <input type="checkbox" checked={p.legenda.maiusculas} onChange={(e) => setLeg({ maiusculas: e.target.checked })} /> LETRAS MAIÚSCULAS
+                <input type="checkbox" checked={leg.maiusculas} onChange={(e) => setLeg({ maiusculas: e.target.checked })} /> LETRAS MAIÚSCULAS
+              </label>
+              <label className="linha">
+                <input type="checkbox" checked={leg.revelar} onChange={(e) => setLeg({ revelar: e.target.checked })} /> Revelar palavra por palavra (a próxima só aparece quando é falada)
               </label>
             </>
           )}
@@ -588,6 +698,22 @@ export function Edicao(): React.JSX.Element {
               <button className="btn" style={{ marginTop: 10 }} onClick={() => mudar((x) => ({ ...x, cenas: x.cenas.map((c, i) => ({ ...c, movimento: (['zoom-in', 'pan-dir', 'zoom-out', 'pan-esq', 'sobe', 'tremor'] as Movimento[])[i % 6] })) }))}>
                 🎲 Variar movimentos
               </button>
+              <hr />
+              <div className="fraco" style={{ marginBottom: 6 }}>
+                Ritmo entre as cenas
+              </div>
+              <label className="campo">
+                <span>Duração das transições: {(p.transicaoSeg ?? 0.3).toFixed(2)} s</span>
+                <input type="range" min={0.1} max={1} step={0.05} value={p.transicaoSeg ?? 0.3} onChange={(e) => set('transicaoSeg', Number(e.target.value))} />
+              </label>
+              <label className="campo">
+                <span>Respiro depois de cada fala: {(p.respiro ?? 0.12).toFixed(2)} s (vale ao gerar a voz)</span>
+                <input type="range" min={0} max={0.8} step={0.02} value={p.respiro ?? 0.12} onChange={(e) => set('respiro', Number(e.target.value))} />
+              </label>
+              <button className="btn prim" disabled={!!lote || !p.cenas.length} onClick={() => void deixarFluido()} title="Liga transições suaves e refaz as vozes cortando os silêncios">
+                ⚡ Deixar o vídeo fluido
+              </button>
+              <p className="fraco">Liga a transição "Dissolver" onde era corte seco e refaz as vozes sem o silêncio do começo e do fim (as vozes do Edge são grátis).</p>
             </>
           )}
 

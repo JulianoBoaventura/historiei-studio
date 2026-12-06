@@ -69,14 +69,14 @@ export function Chat(): React.JSX.Element {
     setOcupado('');
     if (!plano) return;
     if (projeto.cenas.length && !confirm(`Substituir as ${projeto.cenas.length} cenas atuais pelo novo roteiro?`)) return;
-    const cenas: Cena[] = plano.cenas.map((c) => ({
+    const cenas: Cena[] = plano.cenas.map((c, i) => ({
       id: novoId(),
       texto: c.texto,
       prompt: c.prompt,
       duracao: Math.max(2.5, Math.min(8, c.texto.split(/\s+/).length / 2.4)),
       movimento: c.movimento ?? 'zoom-in',
       carimbo: c.carimbo,
-      transicao: 'corte',
+      transicao: i === 0 ? 'corte' : 'dissolver',
     }));
     mudar((p) => ({
       ...p,

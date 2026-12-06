@@ -3,6 +3,7 @@ import type React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Cena, Filtro, Palavra, Projeto } from '../../shared/types';
 import { DIMENSOES } from '../../shared/types';
+import { duracaoTransicao, estiloLegenda } from '../../shared/estilo';
 import { urlMidia } from './api';
 
 export function inicios(cenas: Cena[]): number[] {
@@ -52,20 +53,37 @@ export const FILTRO_CSS: Record<Filtro, string> = {
 };
 
 /** Mesmo agrupamento da legenda exportada: grupos de N palavras, destaca a falada. */
-export function legendaNoTempo(palavras: Palavra[] | undefined, n: number, local: number, dur: number): { grupo: string[]; ativa: number } | null {
+export function legendaNoTempo(palavras: Palavra[] | undefined, n: number, local: number, dur: number): { grupo: Palavra[]; ativa: number } | null {
   if (!palavras?.length) return null;
   const ws = palavras.filter((p) => p.t.trim());
   const k = Math.max(1, n);
   for (let g = 0; g < ws.length; g += k) {
     const grupo = ws.slice(g, g + k);
-    const fim = Math.min(dur, g + k < ws.length ? ws[g + k].s : grupo[grupo.length - 1].e + 0.25);
+    const fim = Math.min(dur, g + k < ws.length ? ws[g + k].s : grupo[grupo.length - 1].e + 0.35);
     if (local >= grupo[0].s && local < fim) {
       let ativa = 0;
       grupo.forEach((p, i) => local >= p.s && (ativa = i));
-      return { grupo: grupo.map((p) => p.t), ativa };
+      return { grupo, ativa };
     }
   }
   return null;
+}
+
+/** Opacidade/transformação das duas imagens durante a transição (mesmo efeito do vídeo exportado). */
+export function efeitoTransicao(tipo: Cena['transicao'], q: number): { anterior: React.CSSProperties; atual: React.CSSProperties; cor?: string; corOpacidade?: number } {
+  switch (tipo) {
+    case 'preto':
+    case 'fade':
+      return { anterior: { opacity: 1 }, atual: { opacity: q }, cor: '#000', corOpacidade: 1 - Math.abs(2 * q - 1) };
+    case 'flash':
+      return { anterior: { opacity: 1 }, atual: { opacity: q }, cor: '#fff', corOpacidade: 1 - Math.abs(2 * q - 1) };
+    case 'deslizar':
+      return { anterior: { transform: `translateX(${-q * 100}%)` }, atual: { transform: `translateX(${(1 - q) * 100}%)` } };
+    case 'zoom':
+      return { anterior: { transform: `scale(${1 + q})`, opacity: 1 - q }, atual: { opacity: q } };
+    default:
+      return { anterior: { opacity: 1 }, atual: { opacity: q } };
+  }
 }
 
 interface Props {
@@ -147,42 +165,90 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   }, [tempo, tocando]);
 
   const escala = tam.h / h;
-  const est = projeto.legenda;
+  const est = estiloLegenda(projeto.legenda);
   const leg = c && est.ativa ? legendaNoTempo(c.palavras, est.palavrasPorLinha, local, c.duracao) : null;
   const fonte = est.tamanho * (h / 1920) * (w > h ? 1.3 : 1) * escala;
-  const posLeg: React.CSSProperties = est.posicao === 'baixo' ? { bottom: '14%' } : est.posicao === 'cima' ? { top: '14%' } : { top: '50%', transform: 'translateY(-50%)' };
-  let opacidade = 1;
-  if (c?.transicao === 'fade') opacidade = Math.max(0, Math.min(1, local / 0.35, (c.duracao - local) / 0.35));
-  const flash = c?.transicao === 'flash' ? Math.max(0, 1 - local / 0.18) : 0;
+  // transição de entrada: nos primeiros instantes a cena anterior ainda aparece por baixo
+  const dTrans = c ? duracaoTransicao(projeto, projeto.cenas, i) : 0;
+  const ant = dTrans > 0 && local < dTrans ? projeto.cenas[i - 1] : null;
+  const efeito = ant ? efeitoTransicao(c.transicao, local / dTrans) : null;
   const carimbo = c?.carimbo?.trim().toUpperCase() ?? '';
   const passo = carimbo ? Math.min(0.05, (c.duracao * 0.4) / carimbo.length) : 1;
   const letras = carimbo ? Math.max(0, Math.min(carimbo.length, Math.floor((local - 0.15) / passo) + 1)) : 0;
+  const px = (v: number): number => v * (h / 1920) * escala;
+  const contorno = est.fundo === 'caixa' ? 0 : est.espessura * escala * 1.6;
+  const sombra = est.fundo !== 'caixa' && est.sombra > 0 ? `0 ${px(est.sombra * 1.5)}px ${px(est.sombra * 2)}px #000c` : 'none';
+  const corFundo = (hex: string, op: number): string => `${hex}${Math.round(op * 255).toString(16).padStart(2, '0')}`;
+  const ativa = leg?.grupo[leg.ativa];
+  const chaveAnim = ativa ? `${i}-${ativa.s}` : '';
+
+  const camada = (cena: Cena, t: number, estilo: React.CSSProperties = {}, comRef = true): React.JSX.Element => (
+    <div style={{ position: 'absolute', inset: 0, filter: FILTRO_CSS[projeto.filtro], ...estilo }}>
+      {cena.midia && cena.midiaTipo === 'video' ? (
+        comRef ? <video ref={video} src={urlMidia(cena.midia)} muted={!cena.volumeVideo} playsInline /> : <div style={{ position: 'absolute', inset: 0, background: '#000' }} />
+      ) : cena.midia ? (
+        <img src={urlMidia(cena.midia)} style={{ transform: transformar(cena, t) }} alt="" />
+      ) : (
+        <div className="semimg">{comRef ? `Cena ${i + 1} sem imagem.\nUse "Gerar imagem" ou "Importar".` : ''}</div>
+      )}
+    </div>
+  );
 
   return (
     <div ref={caixa} className="player" style={{ width: tam.w, height: tam.h }}>
-      <div style={{ position: 'absolute', inset: 0, opacity: opacidade, filter: FILTRO_CSS[projeto.filtro] }}>
-        {c?.midia && c.midiaTipo === 'video' ? (
-          <video ref={video} src={urlMidia(c.midia)} muted={!c.volumeVideo} playsInline />
-        ) : c?.midia ? (
-          <img src={urlMidia(c.midia)} style={{ transform: transformar(c, local) }} alt="" />
-        ) : (
-          <div className="semimg">{c ? `Cena ${i + 1} sem imagem.\nUse "Gerar imagem" ou "Importar".` : 'Sem cenas ainda. Crie no Chat ou clique em "+ Cena".'}</div>
-        )}
-      </div>
+      {ant && camada(ant, ant.duracao + local, efeito!.anterior, false)}
+      {c ? camada(c, local, efeito?.atual) : <div className="semimg">Sem cenas ainda. Crie no Chat ou clique em "+ Cena".</div>}
+      {efeito?.cor && <div style={{ position: 'absolute', inset: 0, background: efeito.cor, opacity: efeito.corOpacidade }} />}
       {projeto.vinheta && <div className="vinheta" />}
-      {flash > 0 && <div style={{ position: 'absolute', inset: 0, background: '#fff', opacity: flash }} />}
       {letras > 0 && (
         <div className="carimbo" style={{ fontSize: 40 * (h / 1920) * (w > h ? 1.4 : 1) * escala }}>
           {carimbo.slice(0, letras)}
         </div>
       )}
       {leg && (
-        <div className="leg" style={{ ...posLeg, fontFamily: est.fonte, fontSize: fonte, color: est.cor, WebkitTextStroke: `${est.espessura * escala * 1.6}px ${est.contorno}`, paintOrder: 'stroke fill' }}>
-          {leg.grupo.map((p, k) => (
-            <span key={k} style={k === leg.ativa ? { color: est.destaque, display: 'inline-block', transform: 'scale(1.08)' } : undefined}>
-              {(est.maiusculas ? p.toUpperCase() : p) + (k < leg.grupo.length - 1 ? ' ' : '')}
-            </span>
-          ))}
+        <div className="leg" style={{ top: `${Math.max(5, Math.min(95, est.altura))}%`, transform: 'translateY(-50%)' }}>
+          <span
+            className="leg-linha"
+            style={{
+              fontFamily: est.fonte,
+              fontSize: fonte,
+              color: est.cor,
+              letterSpacing: px(est.espacoLetras),
+              WebkitTextStroke: contorno ? `${contorno}px ${est.contorno}` : undefined,
+              paintOrder: 'stroke fill',
+              textShadow: sombra,
+              background: est.fundo === 'caixa' ? corFundo(est.corFundo, est.opacidadeFundo) : undefined,
+              padding: est.fundo === 'caixa' ? `${fonte * 0.12}px ${fonte * 0.25}px` : undefined,
+              boxDecorationBreak: 'clone',
+              WebkitBoxDecorationBreak: 'clone',
+            }}
+          >
+            {leg.grupo.map((p, k) => {
+              const texto = est.maiusculas ? p.t.toUpperCase() : p.t;
+              const falada = k === leg.ativa;
+              const estilo: React.CSSProperties = falada
+                ? {
+                    color: est.destaque,
+                    // aumenta a fonte (e não "scale"), para empurrar as vizinhas igual ao vídeo exportado
+                    fontSize: est.fundo === 'caixa' ? undefined : `${est.escalaDestaque}%`,
+                    animation: est.fundo !== 'caixa' && est.animacao !== 'nenhuma' ? `leg-${est.animacao} ${est.animacao === 'pop' ? 90 : 120}ms ease-out` : undefined,
+                    ['--esc' as string]: est.escalaDestaque / 100,
+                    background: est.fundo === 'caixaPalavra' ? corFundo(est.corFundo, est.opacidadeFundo) : undefined,
+                    padding: est.fundo === 'caixaPalavra' ? `0 ${fonte * 0.12}px` : undefined,
+                    borderRadius: est.fundo === 'caixaPalavra' ? fonte * 0.12 : undefined,
+                  }
+                : { color: p.k ? est.corChave : undefined, visibility: est.revelar && k > leg.ativa ? 'hidden' : undefined };
+              // o espaço fica FORA do span: dentro de um inline-block ele some e as palavras grudam
+              return (
+                <span key={k}>
+                  {k > 0 && ' '}
+                  <span key={falada ? chaveAnim : k} style={estilo}>
+                    {texto}
+                  </span>
+                </span>
+              );
+            })}
+          </span>
         </div>
       )}
       <audio ref={audio} />
