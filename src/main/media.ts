@@ -50,21 +50,26 @@ export function esperaPollinations(status: number, corpo: string, retryAfter: st
   return m ? Math.min(Number(m[1]), 120) : 45;
 }
 
+let chaveRecusada = false;
+
 async function imagemPollinations(prompt: string, w: number, h: number, seed: number, modelo: string): Promise<Buffer> {
-  const token = chave('pollinations');
   const q = new URLSearchParams({ width: String(w), height: String(h), model: modelo, seed: String(seed), nologo: 'true', private: 'true' });
   const p = encodeURIComponent(prompt.slice(0, 1500));
-  // Com chave: API nova (sem fila). Sem chave: API clássica grátis, respeitando o intervalo de 45 s.
-  const url = token ? `https://gen.pollinations.ai/image/${p}?${q}` : `https://image.pollinations.ai/prompt/${p}?${q}`;
-  const init: RequestInit = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+  const token = chaveRecusada ? undefined : chave('pollinations');
+  if (token) {
+    // Com chave: API nova, sem fila (gasta "pollen" da conta). Sem saldo ou chave recusada: volta ao modo grátis.
+    const r = await fetch(`https://gen.pollinations.ai/image/${p}?${q}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(180_000) });
+    const tipo = r.headers.get('content-type') ?? '';
+    if (r.ok && tipo.startsWith('image/')) return Buffer.from(await r.arrayBuffer());
+    if (r.status === 401 || r.status === 402 || r.status === 403) chaveRecusada = true;
+  }
+  const url = `https://image.pollinations.ai/prompt/${p}?${q}`;
   let ultimo = '';
   for (let i = 0; i < 4; i++) {
-    if (!token) {
-      const falta = ultimaPollinations + INTERVALO_POLLINATIONS_MS - Date.now();
-      if (falta > 0) await dormir(falta);
-      ultimaPollinations = Date.now();
-    }
-    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(180_000) });
+    const falta = ultimaPollinations + INTERVALO_POLLINATIONS_MS - Date.now();
+    if (falta > 0) await dormir(falta);
+    ultimaPollinations = Date.now();
+    const r = await fetch(url, { signal: AbortSignal.timeout(180_000) });
     if (r.ok) {
       const tipo = r.headers.get('content-type') ?? '';
       const buf = Buffer.from(await r.arrayBuffer());
@@ -74,7 +79,6 @@ async function imagemPollinations(prompt: string, w: number, h: number, seed: nu
     }
     const corpo = await r.text();
     const espera = esperaPollinations(r.status, corpo, r.headers.get('retry-after'));
-    if (r.status === 401 || r.status === 403) throw new Error('Pollinations recusou a chave. Confira a chave na aba Chaves ou remova para usar o modo grátis.');
     if (espera === undefined && r.status < 500) throw new Error(`Pollinations: erro ${r.status}: ${corpo.slice(0, 200)}`);
     ultimo = `erro ${r.status}: ${corpo.slice(0, 200)}`;
     if (espera !== undefined) {
@@ -82,7 +86,7 @@ async function imagemPollinations(prompt: string, w: number, h: number, seed: nu
       ultimaPollinations = Date.now() + espera * 1000 - INTERVALO_POLLINATIONS_MS + 2000;
     } else await dormir(4000 * (i + 1));
   }
-  throw new LimitePollinations(`Pollinations está no limite grátis agora (${ultimo.slice(0, 120)}). Espere 1 minuto e tente de novo, ou cole uma chave do Pollinations na aba Chaves.`);
+  throw new LimitePollinations(`Pollinations está no limite grátis agora (${ultimo.slice(0, 120)}). Espere 1 minuto e clique em "Gerar o que falta" de novo.`);
 }
 
 export async function gerarImagem(p: Projeto, c: Cena): Promise<string> {
