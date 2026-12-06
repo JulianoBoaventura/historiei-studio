@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEncryptionAvailable: () => false } }));
-import { corAss, gerarAss } from '../src/main/legenda';
+import { corAss, gerarAss, textoGrupo } from '../src/main/legenda';
+import { duracaoTransicao, estiloLegenda, limparFala, palavrasChave, partesDaFala } from '../src/shared/estilo';
+import { lerSilencioInicial } from '../src/main/media';
 import { movimentoFiltro, quadros } from '../src/main/render';
 import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
-import { deveTrocarProvedor, extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { deveTrocarProvedor, extrairJson, modoDoChat, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { aplicarBriefing, extrairPerguntas, perguntasFixas, textoBriefing } from '../src/shared/briefing';
 import { montarLegenda } from '../src/main/zernio';
 import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
 import { MODELO_GROQ_PADRAO, erroDeModelo, escolherModeloGroq, modeloGroqAtual } from '../src/shared/groq';
@@ -66,7 +69,7 @@ describe('postagem e prévia', () => {
     const cenas = [{ duracao: 2 }, { duracao: 3 }] as never;
     expect(cenaNoTempo(cenas, 2.5)).toEqual({ i: 1, local: 0.5 });
     const l = legendaNoTempo([{ t: 'a', s: 0, e: 0.4 }, { t: 'b', s: 0.4, e: 0.8 }, { t: 'c', s: 0.8, e: 1 }], 2, 0.5, 2);
-    expect(l).toEqual({ grupo: ['a', 'b'], ativa: 1 });
+    expect({ grupo: l?.grupo.map((p) => p.t), ativa: l?.ativa }).toEqual({ grupo: ['a', 'b'], ativa: 1 });
   });
 });
 
@@ -105,5 +108,87 @@ describe('reserva de IA', () => {
     expect(deveTrocarProvedor({ status: 503 })).toBe(true);
     expect(deveTrocarProvedor({ status: 400 })).toBe(false);
     expect(deveTrocarProvedor(new Error('x'))).toBe(false);
+  });
+});
+
+describe('fala', () => {
+  it('divide nas pausas dramáticas', () => {
+    expect(partesDaFala('Existe um som [pausa] tão baixo [pausa longa] que... [pausa 1,5s]')).toEqual([
+      { texto: 'Existe um som', pausa: 0.7 },
+      { texto: 'tão baixo', pausa: 1.2 },
+      { texto: 'que...', pausa: 1.5 },
+    ]);
+    expect(partesDaFala('[pausa curta] Oi')).toEqual([{ texto: '', pausa: 0.35 }, { texto: 'Oi', pausa: 0 }]);
+  });
+  it('limpa marcadores e acha palavras-chave', () => {
+    expect(limparFala('Um *som  secreto* [pausa] aqui')).toBe('Um som secreto aqui');
+    expect([...palavrasChave('Um *som secreto* e *1912*')]).toEqual(['som', 'secreto', '1912']);
+  });
+  it('lê o silêncio inicial do silencedetect', () => {
+    expect(lerSilencioInicial('[silencedetect] silence_start: 0\n[silencedetect] silence_end: 0.412 | silence_duration: 0.412')).toBeCloseTo(0.412);
+    expect(lerSilencioInicial('[silencedetect] silence_start: 1.2\n[silencedetect] silence_end: 1.5')).toBe(0);
+  });
+});
+
+describe('legenda nova', () => {
+  it('estilos antigos ganham os padrões novos', () => {
+    const e = estiloLegenda({ ...est, posicao: 'baixo' });
+    expect(e.altura).toBe(80);
+    expect(e.fundo).toBe('nenhum');
+  });
+  it('separa as palavras com espaço e esconde as próximas ao revelar', () => {
+    const g = [{ t: 'Existe', s: 0, e: 0.3 }, { t: 'um', s: 0.3, e: 0.5 }, { t: 'som', s: 0.5, e: 0.9, k: true }];
+    const t = textoGrupo(g, 0, estiloLegenda({ ...est, revelar: true }));
+    expect(t).toMatch(/EXISTE \{[^}]*\\alpha&HFF&[^}]*\}UM \{/);
+    expect(textoGrupo(g, 1, estiloLegenda(est))).toContain(corAss('#FF3B30'));
+  });
+  it('caixa na palavra gera uma camada a mais', () => {
+    const ass = gerarAss([{ duracao: 1, palavras: [{ t: 'a', s: 0, e: 0.5 }] }], { ...est, fundo: 'caixaPalavra' }, 1080, 1920);
+    expect(ass.split('\n').filter((l) => l.startsWith('Dialogue: 0'))).toHaveLength(1);
+  });
+});
+
+describe('transições', () => {
+  const cenas = [
+    { transicao: 'corte' as const, duracao: 3 },
+    { transicao: 'dissolver' as const, duracao: 3 },
+    { transicao: 'corte' as const, duracao: 3 },
+    { transicao: 'flash' as const, duracao: 0.3 },
+  ];
+  it('duração limitada pela cena e zero no corte', () => {
+    expect(duracaoTransicao({}, cenas, 0)).toBe(0);
+    expect(duracaoTransicao({ transicaoSeg: 0.3 }, cenas, 1)).toBeCloseTo(0.3);
+    expect(duracaoTransicao({}, cenas, 2)).toBe(0);
+    expect(duracaoTransicao({ transicaoSeg: 1 }, cenas, 3)).toBeCloseTo(0.133, 2);
+  });
+});
+
+describe('perguntas antes do roteiro', () => {
+  it('tira o bloco de perguntas da resposta', () => {
+    const r = extrairPerguntas('Ideias...\n\n```perguntas\n[{"pergunta":"Qual das 3 ideias?","opcoes":["A","B","C"]}]\n```');
+    expect(r.texto).toBe('Ideias...');
+    expect(r.perguntas).toEqual([{ id: 'ia1', pergunta: 'Qual das 3 ideias?', opcoes: ['A', 'B', 'C'] }]);
+    expect(extrairPerguntas('sem bloco').perguntas).toEqual([]);
+  });
+  it('sabe a etapa da conversa', () => {
+    expect(modoDoChat([], 'naufrágios')).toBe('pesquisa');
+    expect(modoDoChat([{ papel: 'ia', texto: 'x', em: '', perguntas: [{ id: 'a', pergunta: 'b', opcoes: [] }] }], 'BRIEFING (minhas respostas)')).toBe('roteiro');
+    expect(modoDoChat([{ papel: 'user', texto: 'x', em: '', briefing: true }], 'mais curto')).toBe('livre');
+  });
+  it('aplica as respostas no projeto', () => {
+    const p = { voz: 'pt-BR-AntonioNeural', velocidade: 0, tom: 0, estiloVisual: '', legenda: { ...est }, cenas: [] } as never;
+    const r = { entonacao: 'Grave e misteriosa', voz: 'Feminina (Francisca)', imagens: 'Anime', legenda: 'Caixa na palavra', ritmo: 'Rápido (cortes secos)' };
+    const n = aplicarBriefing(p, r);
+    expect(n.velocidade).toBe(-10);
+    expect(n.voz).toBe('pt-BR-FranciscaNeural');
+    expect(n.estiloVisual).toContain('anime');
+    expect(n.legenda.fundo).toBe('caixaPalavra');
+    expect(n.transicaoSeg).toBe(0.2);
+    expect(textoBriefing(perguntasFixas(p), { ...r, duracao: '60 a 75 s' })).toMatch(/^BRIEFING[\s\S]*150 a 175 palavras/);
+  });
+  it('plano guarda a parte e a transição de cada cena', () => {
+    const pl = normalizarPlano({ cenas: [{ texto: 'a', prompt: 'b', parte: 'gancho', transicao: 'flash' }, { texto: 'c', prompt: 'd', transicao: 'xx' }] });
+    expect(pl.cenas[0]).toMatchObject({ parte: 'GANCHO', transicao: 'corte' });
+    expect(pl.cenas[1].transicao).toBe('dissolver');
   });
 });

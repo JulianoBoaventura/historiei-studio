@@ -1,7 +1,8 @@
 // Monta o vídeo final: um clipe por cena (movimento + filtro) e depois junta tudo com legenda e música.
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Cena, Exportacao, Filtro, Movimento, Projeto, Transicao } from '../shared/types';
+import type { Cena, Exportacao, Filtro, Movimento, Projeto } from '../shared/types';
+import { XFADE, duracaoTransicao } from '../shared/estilo';
 import { DIMENSOES } from '../shared/types';
 import { executar, temGpu } from './ffmpeg';
 import { gerarAss } from './legenda';
@@ -74,22 +75,31 @@ export function filtroCor(f: Filtro, grao: number, vinheta: boolean): string[] {
   return out;
 }
 
-function transicaoFiltro(t: Transicao, dur: number): { v: string[]; a: string[] } {
-  if (t === 'fade') {
-    const d = Math.min(0.35, dur / 4);
-    return { v: [`fade=t=in:st=0:d=${d}`, `fade=t=out:st=${(dur - d).toFixed(3)}:d=${d}`], a: [`afade=t=in:st=0:d=0.05`] };
-  }
-  if (t === 'flash') return { v: ['fade=t=in:st=0:d=0.18:color=white'], a: [] };
-  return { v: [], a: [] };
-}
-
 export function quadros(dur: number): number {
   return Math.max(1, Math.round(dur * FPS));
 }
 
-export function argsCena(p: Projeto, c: Cena, saida: string, encoder: string[]): string[] {
+/** Arquivos que o render de uma cena produz. */
+export interface SaidasCena {
+  /** parte principal (depois da transição de entrada até o fim da cena) */
+  meio: string;
+  /** primeiros quadros, que serão misturados com o fim da cena anterior */
+  inicio?: string;
+  /** quadros extras depois do fim, usados na transição para a próxima cena */
+  fim?: string;
+  /** voz + som da cena, com a duração exata da cena */
+  audio: string;
+}
+
+/**
+ * Renderiza uma cena (movimento + filtro) e já a separa nos pedaços da transição.
+ * qEntrada/qSaida: quadros da transição de entrada e de saída (0 = corte seco).
+ */
+export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: string[], qEntrada = 0, qSaida = 0): string[] {
   const [w, h] = DIMENSOES[p.formato];
-  const n = quadros(c.duracao);
+  const nCena = quadros(c.duracao);
+  const durAudio = nCena / FPS;
+  const n = nCena + qSaida;
   const dur = n / FPS;
   const args: string[] = [];
   const isVideo = c.midiaTipo === 'video' && c.midia;
@@ -97,10 +107,8 @@ export function argsCena(p: Projeto, c: Cena, saida: string, encoder: string[]):
   else if (isVideo) args.push('-i', c.midia);
   else args.push('-loop', '1', '-framerate', String(FPS), '-i', c.midia);
   let ia = 1;
-  const audios: string[] = [];
   if (c.audio) {
     args.push('-i', c.audio);
-    audios.push(`[${ia}:a]aresample=48000,aformat=channel_layouts=stereo[narr]`);
     ia++;
   }
   args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
@@ -111,13 +119,19 @@ export function argsCena(p: Projeto, c: Cena, saida: string, encoder: string[]):
   else if (isVideo) v.push(`scale=${w}:${h}:force_original_aspect_ratio=increase`, `crop=${w}:${h}`, `fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
   else v.push(movimentoFiltro(c.movimento, n, w, h));
   v.push(...filtroCor(p.filtro, p.grao, p.vinheta));
-  const tr = transicaoFiltro(c.transicao, dur);
-  v.push(...tr.v, 'setsar=1', 'format=yuv420p');
+  v.push('setsar=1', 'format=yuv420p');
 
-  const partes = [`[0:v]${v.join(',')}[v]`];
+  // pedaços: [0, qEntrada) início · [qEntrada, nCena) meio · [nCena, n) fim
+  const pedacos: Array<[string, number, number]> = [];
+  if (qEntrada > 0 && saidas.inicio) pedacos.push([saidas.inicio, 0, qEntrada]);
+  pedacos.push([saidas.meio, qEntrada, nCena]);
+  if (qSaida > 0 && saidas.fim) pedacos.push([saidas.fim, nCena, n]);
+  const partes = [`[0:v]${v.join(',')}${pedacos.length > 1 ? `,split=${pedacos.length}${pedacos.map((_, k) => `[s${k}]`).join('')}` : '[s0]'}`];
+  pedacos.forEach(([, a, b], k) => partes.push(`[s${k}]trim=start_frame=${a}:end_frame=${b},setpts=PTS-STARTPTS[v${k}]`));
+
   const mix: string[] = [];
   if (c.audio) {
-    partes.push(audios[0]);
+    partes.push(`[1:a]aresample=48000,aformat=channel_layouts=stereo[narr]`);
     mix.push('[narr]');
   }
   if (isVideo && (c.volumeVideo ?? 0) > 0) {
@@ -125,9 +139,30 @@ export function argsCena(p: Projeto, c: Cena, saida: string, encoder: string[]):
     mix.push('[orig]');
   }
   mix.push(`[${silencio}:a]`);
-  partes.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=longest${tr.a.length ? ',' + tr.a.join(',') : ''},apad,atrim=0:${dur}[a]`);
-  args.push('-filter_complex', partes.join(';'), '-map', '[v]', '-map', '[a]', '-t', String(dur), '-r', String(FPS), ...encoder, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', saida);
+  partes.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=longest,apad,atrim=0:${durAudio},asetpts=PTS-STARTPTS[a]`);
+  args.push('-filter_complex', partes.join(';'));
+  pedacos.forEach(([arq, a, b], k) => args.push('-map', `[v${k}]`, '-frames:v', String(b - a), '-r', String(FPS), ...encoder, '-an', arq));
+  args.push('-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', saidas.audio);
   return args;
+}
+
+/** Mistura o fim da cena anterior com o começo da próxima (transição cruzada). */
+export function argsTransicao(fimAnterior: string, inicioAtual: string, efeito: string, quadrosTransicao: number, saida: string, encoder: string[]): string[] {
+  const d = (quadrosTransicao / FPS).toFixed(4);
+  return [
+    '-i',
+    fimAnterior,
+    '-i',
+    inicioAtual,
+    '-filter_complex',
+    `[0:v]fps=${FPS},settb=1/${FPS},setpts=PTS-STARTPTS[a];[1:v]fps=${FPS},settb=1/${FPS},setpts=PTS-STARTPTS[b];[a][b]xfade=transition=${efeito}:duration=${d}:offset=0,format=yuv420p[v]`,
+    '-map',
+    '[v]',
+    '-frames:v',
+    String(quadrosTransicao),
+    ...encoder,
+    saida,
+  ];
 }
 
 async function escolherEncoder(final: boolean): Promise<string[]> {
@@ -155,16 +190,33 @@ export async function exportar(p: Projeto, aoProgresso: (etapa: string, atual: n
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   const enc = await escolherEncoder(false);
+  const cenasReais = p.cenas.map((c) => ({ ...c, duracao: quadros(c.duracao) / FPS }));
+  const qTrans = cenasReais.map((_, i) => Math.round(duracaoTransicao(p, cenasReais, i, FPS) * FPS));
+  const arq = (i: number, parte: string): string => join(tmp, `c${String(i).padStart(3, '0')}-${parte}`);
+  const n = p.cenas.length;
   let feitas = 0;
-  const total = p.cenas.length + 1;
+  const total = n + 1;
   await emParalelo(p.cenas, 3, async (c, i) => {
-    await executar(argsCena(p, c, join(tmp, `cena${String(i).padStart(3, '0')}.mp4`), enc));
+    const saidas: SaidasCena = { meio: arq(i, 'meio.mp4'), inicio: arq(i, 'inicio.mp4'), fim: arq(i, 'fim.mp4'), audio: arq(i, 'voz.wav') };
+    await executar(argsCena(p, c, saidas, enc, qTrans[i], qTrans[i + 1] ?? 0));
     aoProgresso('Montando cenas', ++feitas, total);
   });
+  // transições: cada uma só mexe em poucos quadros (pouca memória, mesmo com muitas cenas)
+  const transicoes = cenasReais.map((_, i) => i).filter((i) => qTrans[i] > 0);
+  await emParalelo(transicoes, 3, async (i) => {
+    const efeito = XFADE[p.cenas[i].transicao as keyof typeof XFADE] ?? 'fade';
+    await executar(argsTransicao(arq(i - 1, 'fim.mp4'), arq(i, 'inicio.mp4'), efeito, qTrans[i], arq(i, 'trans.mp4'), enc));
+  });
+  const ordem: string[] = [];
+  cenasReais.forEach((_, i) => {
+    if (qTrans[i] > 0) ordem.push(arq(i, 'trans.mp4'));
+    ordem.push(arq(i, 'meio.mp4'));
+  });
+  const lista = (arquivos: string[]): string => arquivos.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n');
+  writeFileSync(join(tmp, 'video.txt'), lista(ordem));
+  writeFileSync(join(tmp, 'voz.txt'), lista(cenasReais.map((_, i) => arq(i, 'voz.wav'))));
 
-  const cenasReais = p.cenas.map((c) => ({ ...c, duracao: quadros(c.duracao) / FPS }));
   const duracaoTotal = cenasReais.reduce((s, c) => s + c.duracao, 0);
-  writeFileSync(join(tmp, 'lista.txt'), p.cenas.map((_, i) => `file 'cena${String(i).padStart(3, '0')}.mp4'`).join('\n'));
   writeFileSync(join(tmp, 'legenda.ass'), gerarAss(cenasReais, p.legenda, w, h));
 
   const saidaDir = lerConfig().pastaSaida;
@@ -172,13 +224,14 @@ export async function exportar(p: Projeto, aoProgresso: (etapa: string, atual: n
   const nome = (nomeArquivo || `${p.nome}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`).replace(/[<>:"/\\|?*]/g, '_');
   const saida = join(saidaDir, `${nome}.mp4`);
 
-  const args = ['-f', 'concat', '-safe', '0', '-i', 'lista.txt'];
-  let filtroAudio = '[0:a]anull[voz]';
+  const args = ['-f', 'concat', '-safe', '0', '-i', 'video.txt', '-f', 'concat', '-safe', '0', '-i', 'voz.txt'];
+  let filtroAudio = '[1:a]anull[voz]';
   if (p.musica) {
     args.push('-stream_loop', '-1', '-i', p.musica);
+    const m = `[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=${p.volumeMusica}[m]`;
     filtroAudio = p.abaixarMusicaNaFala
-      ? `[0:a]asplit[voz0][chave];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=${p.volumeMusica}[m];[m][chave]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=500[md];[voz0][md]amix=inputs=2:normalize=0:duration=first[voz]`
-      : `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=${p.volumeMusica}[m];[0:a][m]amix=inputs=2:normalize=0:duration=first[voz]`;
+      ? `[1:a]asplit[voz0][chave];${m};[m][chave]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=500[md];[voz0][md]amix=inputs=2:normalize=0:duration=first[voz]`
+      : `${m};[1:a][m]amix=inputs=2:normalize=0:duration=first[voz]`;
   }
   const encFinal = await escolherEncoder(true);
   args.push(

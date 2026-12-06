@@ -7,7 +7,8 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import type { Cena, Palavra, Projeto } from '../shared/types';
 import { DIMENSOES } from '../shared/types';
 import { chave, exigirChave, lerConfig, pastaProjeto } from './store';
-import { duracaoMidia } from './ffmpeg';
+import { duracaoMidia, executar } from './ffmpeg';
+import { ehChave, limparFala, palavrasChave, partesDaFala } from '../shared/estilo';
 
 const midiaDir = (p: Projeto): string => {
   const d = join(pastaProjeto(p.id), 'midia');
@@ -19,7 +20,8 @@ const stamp = (): string => Date.now().toString(36);
 
 // ---------- imagens ----------
 export function promptCompleto(p: Projeto, c: Cena): string {
-  return [c.prompt || c.texto, p.estiloVisual].filter(Boolean).join(', ');
+  const composicao = p.formato === '9:16' ? 'vertical composition, subject centered' : p.formato === '1:1' ? 'square composition' : 'widescreen composition';
+  return [c.prompt || limparFala(c.texto), p.estiloVisual, `${composicao}, sharp focus, no text, no letters, no watermark`].filter(Boolean).join(', ');
 }
 
 async function imagemCloudflare(conta: string, prompt: string, seed: number): Promise<Buffer> {
@@ -199,18 +201,93 @@ async function vozElevenLabs(texto: string, arqFinal: string): Promise<Palavra[]
   return out;
 }
 
-/** Gera a narração de uma cena e ajusta a duração da cena ao áudio. */
+/** Segundos de silêncio no começo (ou no fim) de um áudio, pelo silencedetect do FFmpeg. */
+export async function silencioNaPonta(arquivo: string, fim: boolean): Promise<number> {
+  const log = await executar(['-i', arquivo, '-af', `${fim ? 'areverse,' : ''}atrim=0:6,silencedetect=n=-42dB:d=0.03`, '-f', 'null', '-']);
+  return lerSilencioInicial(log);
+}
+
+/** Lê do log do silencedetect quanto silêncio há logo no início (0 se a fala começa direto). */
+export function lerSilencioInicial(log: string): number {
+  const m = /silence_start: (-?[\d.e-]+)[\s\S]*?silence_end: ([\d.]+)/.exec(log);
+  return m && Math.abs(parseFloat(m[1])) < 0.03 ? Math.max(0, parseFloat(m[2])) : 0;
+}
+
+type Trecho = { arq: string; palavras: Palavra[]; pausa: number; ini: number; fim: number };
+
+/**
+ * Gera a narração de uma cena e ajusta a duração da cena ao áudio.
+ * - corta o silêncio que a voz traz no começo e no fim (deixa a troca de cena fluida);
+ * - [pausa], [pausa curta], [pausa longa] e [pausa 1.5s] viram silêncio de verdade;
+ * - *palavras* entre asteriscos ficam marcadas como palavra-chave na legenda.
+ */
 export async function gerarVoz(p: Projeto, c: Cena): Promise<Pick<Cena, 'audio' | 'palavras' | 'duracao'>> {
-  if (!c.texto.trim()) throw new Error('A cena não tem fala.');
-  const arq = join(midiaDir(p), `voz-${c.id}-${stamp()}.mp3`);
-  const palavras = lerConfig().provedorVoz === 'elevenlabs' ? await vozElevenLabs(c.texto, arq) : await vozEdge(p, c.texto, arq);
-  const dur = await duracaoMidia(arq);
-  return { audio: arq, palavras: palavras.length ? palavras : distribuir(c.texto, dur), duracao: Math.max(1.5, Math.round((dur + 0.35) * 100) / 100) };
+  const partes = partesDaFala(c.texto);
+  if (!partes.some((x) => x.texto)) throw new Error('A cena não tem fala.');
+  const chaves = palavrasChave(c.texto);
+  const tmp = mkdtempSync(join(tmpdir(), 'hs-voz-'));
+  const eleven = lerConfig().provedorVoz === 'elevenlabs';
+  try {
+    const trechos: Trecho[] = [];
+    for (const [i, parte] of partes.entries()) {
+      if (!parte.texto) {
+        trechos.push({ arq: '', palavras: [], pausa: parte.pausa, ini: 0, fim: 0 });
+        continue;
+      }
+      const arq = join(tmp, `parte${i}.mp3`);
+      const palavras = eleven ? await vozElevenLabs(parte.texto, arq) : await vozEdge(p, parte.texto, arq);
+      const dur = await duracaoMidia(arq);
+      let ini = 0;
+      let fim = dur;
+      try {
+        ini = Math.max(0, (await silencioNaPonta(arq, false)) - 0.03);
+        fim = Math.max(ini + 0.2, dur - (await silencioNaPonta(arq, true)) + 0.06);
+      } catch {
+        /* sem silencedetect: usa o áudio inteiro */
+      }
+      trechos.push({ arq, palavras: palavras.length ? palavras : distribuir(parte.texto, dur), pausa: parte.pausa, ini, fim: Math.min(dur, fim) });
+    }
+    const saida = join(midiaDir(p), `voz-${c.id}-${stamp()}.wav`);
+    const comAudio = trechos.filter((t) => t.arq);
+    const args: string[] = [];
+    comAudio.forEach((t) => args.push('-i', t.arq));
+    const filtros: string[] = [];
+    const rotulos: string[] = [];
+    let k = 0;
+    // pausa antes da primeira fala ([pausa] no começo do texto)
+    const pausaInicial = trechos[0].arq ? 0 : trechos[0].pausa;
+    for (const t of trechos) {
+      if (!t.arq) continue;
+      filtros.push(`[${k}:a]atrim=start=${t.ini.toFixed(3)}:end=${t.fim.toFixed(3)},asetpts=PTS-STARTPTS,aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono${t.pausa > 0 ? `,apad=pad_dur=${t.pausa.toFixed(3)}` : ''}${k === 0 && pausaInicial > 0 ? `,adelay=${Math.round(pausaInicial * 1000)}` : ''}[p${k}]`);
+      rotulos.push(`[p${k}]`);
+      k++;
+    }
+    filtros.push(`${rotulos.join('')}concat=n=${rotulos.length}:v=0:a=1[a]`);
+    await executar([...args, '-filter_complex', filtros.join(';'), '-map', '[a]', '-c:a', 'pcm_s16le', saida]);
+
+    // tempos das palavras no áudio final
+    const palavras: Palavra[] = [];
+    let base = pausaInicial;
+    for (const t of trechos) {
+      if (!t.arq) continue;
+      for (const w of t.palavras) {
+        const s = Math.max(0, Math.min(t.fim, w.s) - t.ini) + base;
+        const e = Math.max(s + 0.05, Math.min(t.fim, w.e) - t.ini + base);
+        palavras.push({ t: w.t, s: Math.round(s * 1000) / 1000, e: Math.round(e * 1000) / 1000, ...(ehChave(chaves, w.t) ? { k: true } : {}) });
+      }
+      base += t.fim - t.ini + t.pausa;
+    }
+    const dur = await duracaoMidia(saida);
+    const respiro = Math.max(0, Math.min(1.5, p.respiro ?? 0.12));
+    return { audio: saida, palavras, duracao: Math.max(1, Math.round((dur + respiro) * 100) / 100) };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** Sem tempos reais: distribui as palavras igualmente pela duração. */
 export function distribuir(texto: string, dur: number): Palavra[] {
-  const ws = texto.split(/\s+/).filter(Boolean);
+  const ws = limparFala(texto).split(/\s+/).filter(Boolean);
   const passo = dur / Math.max(1, ws.length);
   return ws.map((t, i) => ({ t, s: i * passo, e: (i + 1) * passo }));
 }

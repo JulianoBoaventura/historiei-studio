@@ -11,8 +11,30 @@ vi.mock('../src/main/store', () => ({
   lerConfig: () => ({ encoder: 'cpu', pastaSaida: join(dir, 'saida') }),
   pastaProjeto: () => join(dir, 'proj'),
 }));
+vi.mock('msedge-tts', async () => {
+  const { execFileSync: ex } = await import('node:child_process');
+  const { writeFileSync: w } = await import('node:fs');
+  const { join: j } = await import('node:path');
+  return {
+    OUTPUT_FORMAT: { AUDIO_24KHZ_96KBITRATE_MONO_MP3: 'mp3' },
+    // voz falsa: 0,4 s de silêncio + 1 s de "fala" + 0,8 s de silêncio, com 2 palavras
+    MsEdgeTTS: class {
+      async setMetadata(): Promise<void> {}
+      close(): void {}
+      async toFile(dir: string, texto: string): Promise<{ audioFilePath: string; metadataFilePath: string }> {
+        const a = j(dir, 'audio.mp3');
+        ex('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-af', 'adelay=400,apad=pad_dur=0.8', a]);
+        const ws = texto.split(' ');
+        const meta = { Metadata: ws.map((t, i) => ({ Type: 'WordBoundary', Data: { Offset: (0.4 + i * (1 / ws.length)) * 1e7, Duration: (1 / ws.length) * 1e7, text: { Text: t } } })) };
+        w(j(dir, 'meta.json'), JSON.stringify(meta));
+        return { audioFilePath: a, metadataFilePath: j(dir, 'meta.json') };
+      }
+    },
+  };
+});
 import { exportar } from '../src/main/render';
 import { duracaoMidia } from '../src/main/ffmpeg';
+import { gerarVoz } from '../src/main/media';
 
 const ff = (...a: string[]): void => void execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...a]);
 
@@ -39,14 +61,31 @@ describe.skipIf(!temFfmpeg)('exportar', () => {
       legenda: { ativa: true, fonte: 'DejaVu Sans', tamanho: 78, cor: '#FFFFFF', destaque: '#FFD400', contorno: '#000000', espessura: 4, posicao: 'baixo', palavrasPorLinha: 2, maiusculas: true },
       cenas: [
         { ...base, id: '1', midia: img, midiaTipo: 'imagem', audio: voz, duracao: 2, movimento: 'zoom-in', carimbo: '14 ABR 1912', palavras: [{ t: 'olá', s: 0, e: 0.7 }, { t: 'mundo', s: 0.7, e: 1.4 }] },
-        { ...base, id: '2', midia: vid, midiaTipo: 'video', duracao: 1.5, movimento: 'parado', transicao: 'fade', volumeVideo: 0.5 },
+        { ...base, id: '2', midia: vid, midiaTipo: 'video', duracao: 1.5, movimento: 'parado', transicao: 'dissolver', volumeVideo: 0.5 },
         { ...base, id: '3', midia: img, midiaTipo: 'imagem', duracao: 1, movimento: 'tremor', transicao: 'flash' },
       ],
     } as never;
+    // a transição "dissolver" da cena 2 não pode mudar a duração total
     const etapas: string[] = [];
     const r = await exportar(p, (e) => etapas.push(e), 'saida-teste');
     expect(existsSync(r.arquivo)).toBe(true);
     expect(Math.abs((await duracaoMidia(r.arquivo)) - 4.5)).toBeLessThan(0.15);
     expect(etapas.at(-1)).toBe('Pronto');
   }, 120_000);
+});
+
+describe.skipIf(!temFfmpeg)('voz', () => {
+  it('corta o silêncio das pontas e transforma [pausa] em silêncio real', async () => {
+    const p = { id: 'x', voz: 'pt-BR-AntonioNeural', velocidade: 0, tom: 0, respiro: 0.1 } as never;
+    const c = { id: 'c1', texto: 'Existe um *som* [pausa longa] tão baixo' } as never;
+    const r = await gerarVoz(p, c);
+    // 2 trechos de ~1,1 s (fala + pontas aparadas) + 1,2 s de pausa + 0,1 de respiro; sem cortar daria 2 × 2,2 + 1,2
+    expect(r.duracao).toBeGreaterThan(3.2);
+    expect(r.duracao).toBeLessThan(3.9);
+    expect(r.palavras?.map((w) => w.t)).toEqual(['Existe', 'um', 'som', 'tão', 'baixo']);
+    expect(r.palavras?.[0].s).toBeLessThan(0.1);
+    expect(r.palavras?.find((w) => w.t === 'som')?.k).toBe(true);
+    // a segunda frase começa depois da pausa longa
+    expect(r.palavras![3].s).toBeGreaterThan(2.1);
+  }, 60_000);
 });
