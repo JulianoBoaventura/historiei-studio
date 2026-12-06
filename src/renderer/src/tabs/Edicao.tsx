@@ -143,12 +143,14 @@ export function Edicao(): React.JSX.Element {
     ocupar(c.id, 'imagem', async () => {
       const patch = await chamar<Partial<Cena>>('cena.imagem', p, c);
       mudarCena(c.id, patch);
+      return true; // sem isto o lote achava que toda cena tinha dado erro
     });
 
   const gerarVoz = (c: Cena): Promise<unknown> =>
     ocupar(c.id, 'voz', async () => {
       const patch = await chamar<Partial<Cena>>('cena.voz', p, c);
       mudarCena(c.id, { ...patch, vozDe: c.texto });
+      return true;
     });
 
   async function gerarTudo(soVozes = false): Promise<void> {
@@ -171,7 +173,7 @@ export function Edicao(): React.JSX.Element {
         seguidos++;
       } else seguidos = 0;
       if (seguidos >= 3) {
-        avisar('Parei depois de 3 erros seguidos. Confira as chaves ou tente mais tarde.', 'erro');
+        avisar('Parei depois de 3 erros seguidos. O motivo está no aviso acima. Confira as chaves ou tente mais tarde.', 'erro');
         break;
       }
     }

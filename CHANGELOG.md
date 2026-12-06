@@ -1,5 +1,9 @@
 # Novidades
 
+## 0.1.2
+- "Gerar o que falta" parava depois de 3 cenas mesmo quando tudo dava certo (contava cada cena pronta como erro). Corrigido: agora vai até o fim.
+- Chave do Pollinations sem saldo (pollen) ou recusada: o app volta sozinho para o modo grátis (1 imagem a cada 45 s) em vez de falhar.
+
 ## 0.1.1
 - Groq: o modelo llama-3.3-70b-versatile foi desligado pelo Groq (16/08/2026). Agora o padrão é openai/gpt-oss-120b, quem tinha o modelo antigo salvo é trocado sozinho, e se o Groq desligar outro modelo o app escolhe um novo da lista do Groq.
 - Botão Testar das chaves agora testa a chave certa (Gemini ou Groq).
