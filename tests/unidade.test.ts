@@ -192,3 +192,34 @@ describe('perguntas antes do roteiro', () => {
     expect(pl.cenas[1].transicao).toBe('dissolver');
   });
 });
+
+import { ESTILOS_IMAGEM, estiloDoTexto, estiloPorNome } from '../src/shared/estilos-animacao';
+import { promptCompleto, sementeDoProjeto } from '../src/main/media';
+
+describe('estilos de animação', () => {
+  it('tem os 10 estilos do reel e mais os antigos', () => {
+    const anim = ESTILOS_IMAGEM.filter((e) => e.animacao).map((e) => e.nome);
+    expect(anim).toEqual(['Massinha', 'Anime', 'Pixel Art', 'Vetor plano', 'Quadrinhos', 'Animação 3D', 'Desenho animado', 'Low-poly retrô', 'Livro ilustrado', 'Blocos de brinquedo']);
+    expect(new Set(ESTILOS_IMAGEM.map((e) => e.prompt)).size).toBe(ESTILOS_IMAGEM.length);
+  });
+  it('acha o estilo pelo nome, nome antigo ou nome com dica', () => {
+    expect(estiloPorNome('Massinha')?.prompt).toContain('claymation');
+    expect(estiloPorNome('pixel art (videogame 16 bits)')?.nome).toBe('Pixel Art');
+    expect(estiloPorNome('Desenho 2D')?.nome).toBe('Desenho animado');
+    expect(estiloPorNome('qualquer coisa')).toBeUndefined();
+    expect(estiloDoTexto(estiloPorNome('Quadrinhos')!.prompt)?.nome).toBe('Quadrinhos');
+  });
+  it('briefing com estilo de animação vira o texto do estilo', () => {
+    const p = { voz: 'x', velocidade: 0, tom: 0, estiloVisual: '', legenda: { ...est }, cenas: [] } as never;
+    expect(aplicarBriefing(p, { imagens: 'Blocos de brinquedo' }).estiloVisual).toContain('toy building bricks');
+    expect(perguntasFixas(p).find((q) => q.id === 'imagens')!.opcoes).toContain('Livro ilustrado');
+  });
+  it('prévia usa o estilo pedido e semente fixa por projeto', () => {
+    const p = { formato: '9:16', estiloVisual: 'realistic photo' } as never;
+    const c = { prompt: 'a man walking' } as never;
+    expect(promptCompleto(p, c, 'pixel art')).toMatch(/^a man walking, pixel art, vertical/);
+    expect(promptCompleto(p, c)).toContain('realistic photo');
+    expect(sementeDoProjeto('abc')).toBe(sementeDoProjeto('abc'));
+    expect(sementeDoProjeto('abc')).not.toBe(sementeDoProjeto('abd'));
+  });
+});

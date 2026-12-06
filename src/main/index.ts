@@ -78,6 +78,7 @@ const metodos: Record<string, Metodo> = {
   // cenas
   'cena.imagem': async (p: Projeto, c: Cena): Promise<Partial<Cena>> => ({ midia: await media.gerarImagem(p, c), midiaTipo: 'imagem' }),
   'cena.voz': (p: Projeto, c: Cena) => media.gerarVoz(p, c),
+  'estilo.previa': (p: Projeto, c: Cena | null, estilo: string) => media.previaEstilo(p, c, estilo),
   'cena.transcrever': async (c: Cena): Promise<Partial<Cena>> => {
     if (!c.midia) throw new Error('A cena não tem vídeo.');
     const r = await media.transcrever(c.midia);

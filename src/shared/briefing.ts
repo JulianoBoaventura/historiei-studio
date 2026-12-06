@@ -1,6 +1,7 @@
 // Perguntas que o chat faz antes de escrever o roteiro, e como as respostas viram ajustes do projeto.
 import type { Movimento, Pergunta, Projeto, Transicao } from './types';
 import { PRESETS_LEGENDA } from './estilo';
+import { ESTILOS_IMAGEM, estiloPorNome } from './estilos-animacao';
 
 export const ENTONACOES: Array<{ nome: string; velocidade: number; tom: number; guia: string }> = [
   { nome: 'Grave e misteriosa', velocidade: -10, tom: -6, guia: 'tom de mistério, frases curtas, suspense crescente' },
@@ -10,15 +11,6 @@ export const ENTONACOES: Array<{ nome: string; velocidade: number; tom: number; 
   { nome: 'Energética e rápida', velocidade: 8, tom: 2, guia: 'ritmo rápido, empolgado, poucas pausas' },
 ];
 
-export const ESTILOS_IMAGEM: Array<[string, string]> = [
-  ['Documentário realista', 'cinematic realistic documentary photo, 35mm film, dramatic lighting, light fog, film grain, teal and amber color grade, highly detailed'],
-  ['Sombrio / terror', 'dark moody horror atmosphere, low key lighting, desaturated, cinematic, eerie fog, highly detailed'],
-  ['Pintura clássica', 'classical oil painting, rich textures, dramatic chiaroscuro, museum quality'],
-  ['Anime', 'anime style illustration, vibrant colors, detailed background, studio quality, dramatic lighting'],
-  ['Animação 3D', '3D animated movie style, Pixar-like, soft lighting, expressive characters, vibrant'],
-  ['Desenho 2D', 'hand-drawn 2D cartoon, bold outlines, flat colors, storybook style'],
-  ['Futurista', 'futuristic sci-fi concept art, neon lights, cinematic, ultra detailed'],
-];
 
 export const ANIMACOES: Array<{ nome: string; movimentos: Movimento[]; guia: string }> = [
   { nome: 'Lenta e cinematográfica', movimentos: ['zoom-in', 'pan-dir', 'zoom-out', 'pan-esq'], guia: 'zoom e panorâmica suaves' },
@@ -41,7 +33,7 @@ export function perguntasFixas(p: Pick<Projeto, 'voz'>): Pergunta[] {
   return [
     { id: 'entonacao', pergunta: 'Qual a entonação do locutor?', opcoes: ENTONACOES.map((e) => e.nome) },
     { id: 'voz', pergunta: 'Voz masculina ou feminina?', opcoes: ['Masculina (Antonio)', 'Masculina grave (Andrew)', 'Feminina (Francisca)', 'Feminina (Thalita)'] },
-    { id: 'imagens', pergunta: 'Que tipo de imagem vamos usar?', opcoes: ESTILOS_IMAGEM.map(([n]) => n) },
+    { id: 'imagens', pergunta: 'Que tipo de imagem vamos usar?', opcoes: ESTILOS_IMAGEM.map((e) => e.nome) },
     { id: 'animacao', pergunta: 'Como as imagens se mexem?', opcoes: ANIMACOES.map((a) => a.nome) },
     { id: 'ritmo', pergunta: 'Como é a troca entre as cenas?', opcoes: RITMOS.map((r) => r.nome) },
     { id: 'legenda', pergunta: 'Qual estilo de legenda?', opcoes: PRESETS_LEGENDA.map((x) => x.nome) },
@@ -59,14 +51,14 @@ const VOZ_ID: Record<string, string> = {
 /** Aplica no projeto as respostas que o app entende (voz, imagens, legenda, ritmo). */
 export function aplicarBriefing(p: Projeto, r: Record<string, string>): Projeto {
   const ent = ENTONACOES.find((e) => e.nome === r.entonacao);
-  const est = ESTILOS_IMAGEM.find(([n]) => n === r.imagens);
+  const est = estiloPorNome(r.imagens);
   const leg = PRESETS_LEGENDA.find((x) => x.nome === r.legenda);
   return {
     ...p,
     briefing: r,
     ...(ent ? { velocidade: ent.velocidade, tom: ent.tom } : {}),
     ...(VOZ_ID[r.voz] ? { voz: VOZ_ID[r.voz] } : {}),
-    ...(est ? { estiloVisual: est[1] } : {}),
+    ...(est ? { estiloVisual: est.prompt } : {}),
     ...(leg ? { legenda: { ...p.legenda, ...leg.estilo } } : {}),
     ...(r.ritmo?.startsWith('Rápido') ? { transicaoSeg: 0.2 } : r.ritmo ? { transicaoSeg: 0.3 } : {}),
   };
@@ -83,7 +75,7 @@ export function textoBriefing(perguntas: Pergunta[], r: Record<string, string>):
   const ri = RITMOS.find((x) => x.nome === r.ritmo);
   if (ri) extras.push(`Transições: ${ri.guia}.`);
   if (r.duracao) extras.push(`Tamanho: ${palavrasPorDuracao(r.duracao)} palavras faladas no total.`);
-  if (r.imagens) extras.push(`Estilo das imagens: ${r.imagens}.`);
+  if (r.imagens) extras.push(`Estilo das imagens: ${r.imagens} (${estiloPorNome(r.imagens)?.dica ?? 'como pedido'}); o app soma esse estilo sozinho, não repita nos prompts. Se houver personagem fixo, descreva roupa, cabelo e idade e repita igual em todas as cenas.`);
   return `BRIEFING (minhas respostas):\n${linhas.join('\n')}\n\n${extras.join(' ')}\n\nAgora escreva o roteiro completo.`;
 }
 

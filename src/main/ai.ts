@@ -2,6 +2,7 @@
 import type { Cena, MensagemChat, Pergunta, PlanoVideo, Projeto, VideoMetrica } from '../shared/types';
 import { extrairPerguntas } from '../shared/briefing';
 import { limparFala } from '../shared/estilo';
+import { LISTA_ESTILOS_IA } from '../shared/estilos-animacao';
 import { exigirChave, lerConfig, salvarConfig } from './store';
 import { erroDeModelo, escolherModeloGroq } from '../shared/groq';
 
@@ -64,7 +65,7 @@ Atenda o pedido do usuário sobre o vídeo em andamento. Se ele pedir mudança n
 ${REGRAS_ROTEIRO}`;
 
 const SISTEMA_JSON = `Converta o roteiro em JSON com exatamente este formato:
-{"titulo":"","roteiro":"o roteiro inteiro em texto corrido, só as falas","estiloVisual":"estilo visual em inglês aplicado a todas as imagens (ou vazio para manter o do app)","cenas":[{"parte":"GANCHO|CONTEXTO|ATO 1|VIRADA|DADO|FINAL...","texto":"fala do locutor em português, MANTENDO os marcadores [pausa], [pausa curta], [pausa longa] e os *asteriscos*","prompt":"prompt da imagem em inglês, sem o estilo geral, com a descrição fixa do personagem quando ele aparece","movimento":"zoom-in|zoom-out|pan-esq|pan-dir|sobe|tremor|parado","transicao":"corte|dissolver|preto|flash|deslizar|zoom","carimbo":"data e local curtos ou vazio"}],"skills":["habilidades e etapas para produzir"],"legendaPost":"legenda do post","hashtags":["#..."]}
+{"titulo":"","roteiro":"o roteiro inteiro em texto corrido, só as falas","estiloVisual":"NOME exato de um destes estilos, se o usuário pediu um: ${LISTA_ESTILOS_IA} (ou vazio para manter o do app)","cenas":[{"parte":"GANCHO|CONTEXTO|ATO 1|VIRADA|DADO|FINAL...","texto":"fala do locutor em português, MANTENDO os marcadores [pausa], [pausa curta], [pausa longa] e os *asteriscos*","prompt":"prompt da imagem em inglês, sem o estilo geral, com a descrição fixa do personagem quando ele aparece","movimento":"zoom-in|zoom-out|pan-esq|pan-dir|sobe|tremor|parado","transicao":"corte|dissolver|preto|flash|deslizar|zoom","carimbo":"data e local curtos ou vazio"}],"skills":["habilidades e etapas para produzir"],"legendaPost":"legenda do post","hashtags":["#..."]}
 Use as cenas do roteiro na mesma ordem e com o mesmo texto. Se o texto vier sem cenas, divida em 8 a 14 cenas de 1 ou 2 frases, seguindo o briefing.
 Responda só o JSON.`;
 

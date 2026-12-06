@@ -155,3 +155,17 @@ hr { border: 0; border-top: 1px solid var(--borda); margin: 12px 0; }
 .rot-cena textarea { width: 100%; min-height: 52px; }
 .rot-info { font-size: 11px; color: var(--fraco); }
 .rot-total { position: sticky; top: -12px; background: var(--painel); padding: 6px 0 8px; z-index: 1; border-bottom: 1px solid var(--borda); margin-bottom: 8px; }
+
+/* estilos de animação */
+.estilos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.estilo { border: 1px solid var(--borda); border-radius: var(--raio); padding: 4px; cursor: pointer; background: var(--bg); display: flex; flex-direction: column; gap: 5px; }
+.estilo:hover { border-color: var(--acento); }
+.estilo.ativa { border-color: var(--acento); box-shadow: 0 0 0 2px #ffb02055; }
+.estilo-img { position: relative; width: 100%; max-height: 130px; border-radius: 6px; background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.estilo-emoji { font-size: 26px; filter: drop-shadow(0 2px 4px #0006); }
+.estilo-gerando, .estilo-check { position: absolute; left: 0; right: 0; font-size: 11px; text-align: center; padding: 3px; background: #000a; color: #fff; }
+.estilo-gerando { top: 0; }
+.estilo-check { bottom: 0; background: var(--acento); color: #000; font-weight: 700; }
+.estilo-nome { font-size: 12px; font-weight: 600; text-align: center; }
+.estilo .btn { width: 100%; }
+.estilo .btn.peq { padding: 3px 4px; font-size: 11px; }

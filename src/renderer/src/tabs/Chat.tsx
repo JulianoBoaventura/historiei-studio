@@ -5,6 +5,7 @@ import { ANIMACOES, aplicarBriefing, perguntasFixas, textoBriefing } from '../..
 import { chamar, novoId } from '../api';
 import { useApp } from '../App';
 import { Markdown } from '../Markdown';
+import { estiloPorNome } from '../../../shared/estilos-animacao';
 
 const SUGESTOES = ['Histórias reais que ninguém conhece', 'Mistérios não resolvidos', 'Curiosidades de história do Brasil', 'Finanças pessoais', 'Fatos sobre o espaço', 'Crimes reais'];
 
@@ -132,7 +133,8 @@ export function Chat(): React.JSX.Element {
       ...p,
       nome: p.nome === 'Novo vídeo' || p.nome === 'Meu primeiro vídeo' ? plano.titulo : p.nome,
       roteiro: plano.roteiro,
-      estiloVisual: plano.estiloVisual || p.estiloVisual,
+      // o estilo escolhido nas perguntas vale mais que o sugerido pela IA
+      estiloVisual: estiloPorNome(p.briefing?.imagens) ? p.estiloVisual : (estiloPorNome(plano.estiloVisual)?.prompt ?? (plano.estiloVisual || p.estiloVisual)),
       skills: plano.skills,
       legendaPost: plano.legendaPost,
       hashtags: plano.hashtags,
