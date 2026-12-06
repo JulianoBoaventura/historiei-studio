@@ -112,9 +112,12 @@ export interface ContaZernio {
 }
 
 export interface Config {
-  provedorTexto: 'gemini' | 'groq';
+  provedorTexto: 'gemini' | 'groq' | 'extra';
   modeloGemini: string;
   modeloGroq: string;
+  /** IA extra compatível com OpenAI (FreeLLMAPI, OpenRouter...) */
+  urlExtra: string;
+  modeloExtra: string;
   provedorImagem: 'pollinations' | 'cloudflare' | 'gemini';
   modeloPollinations: string;
   provedorVoz: 'edge' | 'elevenlabs';
@@ -127,7 +130,7 @@ export interface Config {
   chaves: Record<NomeChave, boolean>;
 }
 
-export type NomeChave = 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio';
+export type NomeChave = 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio' | 'extra';
 
 export interface Progresso {
   etapa: string;

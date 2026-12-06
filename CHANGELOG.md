@@ -1,5 +1,9 @@
 # Novidades
 
+## 0.1.3
+- Chat: quando o Gemini chega no limite grátis (erro 429), o app tenta o modelo Gemini "lite" e, se ainda assim não der, responde com o Groq automaticamente, com um aviso no topo da resposta. O contrário também vale.
+- Nova "IA extra" na aba Chaves: qualquer serviço compatível com OpenAI, como o FreeLLMAPI rodando no seu PC (http://localhost:3001/v1, modelo "auto") ou o OpenRouter. Entra como mais uma reserva do chat ou como IA principal.
+
 ## 0.1.2
 - "Gerar o que falta" parava depois de 3 cenas mesmo quando tudo dava certo (contava cada cena pronta como erro). Corrigido: agora vai até o fim.
 - Chave do Pollinations sem saldo (pollen) ou recusada: o app volta sozinho para o modo grátis (1 imagem a cada 45 s) em vez de falhar.

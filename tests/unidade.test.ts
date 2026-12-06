@@ -3,7 +3,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, safeStorage: { isEn
 import { corAss, gerarAss } from '../src/main/legenda';
 import { movimentoFiltro, quadros } from '../src/main/render';
 import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
-import { extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { deveTrocarProvedor, extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
 import { montarLegenda } from '../src/main/zernio';
 import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
 import { MODELO_GROQ_PADRAO, erroDeModelo, escolherModeloGroq, modeloGroqAtual } from '../src/shared/groq';
@@ -96,5 +96,14 @@ describe('pollinations', () => {
     expect(esperaPollinations(429, '', null)).toBe(45);
     expect(esperaPollinations(400, 'bad', null)).toBeUndefined();
     expect(esperaPollinations(402, 'payment required for model', null)).toBeUndefined();
+  });
+});
+
+describe('reserva de IA', () => {
+  it('troca de provedor só em limite ou servidor fora', () => {
+    expect(deveTrocarProvedor({ status: 429 })).toBe(true);
+    expect(deveTrocarProvedor({ status: 503 })).toBe(true);
+    expect(deveTrocarProvedor({ status: 400 })).toBe(false);
+    expect(deveTrocarProvedor(new Error('x'))).toBe(false);
   });
 });

@@ -28,11 +28,13 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
     } catch {
       /* texto puro */
     }
-    if (r.status === 429) msg = 'Limite grátis atingido por agora. Espere um minuto ou troque o provedor na aba Chaves. ' + msg;
+    if (r.status === 429) msg = 'Limite grátis atingido por agora. Espere um pouco, ou cole a chave grátis do Groq na aba Chaves para o app usar de reserva. ' + msg;
     throw Object.assign(new Error(`Erro ${r.status}: ${msg}`), { status: r.status, detalhe: msg });
   }
   return JSON.parse(txt);
 }
+
+const GEMINI_RESERVA = 'gemini-flash-lite-latest';
 
 async function gemini(sistema: string, msgs: Msg[], opcoes: { busca?: boolean; json?: boolean }): Promise<{ texto: string; fontes: string[] }> {
   const cfg = lerConfig();
@@ -43,8 +45,15 @@ async function gemini(sistema: string, msgs: Msg[], opcoes: { busca?: boolean; j
     generationConfig: opcoes.json ? { responseMimeType: 'application/json', temperature: 0.7 } : { temperature: 0.8 },
   };
   if (opcoes.busca) body.tools = [{ google_search: {} }];
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.modeloGemini)}:generateContent`;
-  const d = await postJson(url, body, { 'x-goog-api-key': key });
+  const url = (m: string): string => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+  let d: any;
+  try {
+    d = await postJson(url(cfg.modeloGemini), body, { 'x-goog-api-key': key });
+  } catch (e) {
+    // Cada modelo do Gemini tem a sua cota grátis: no limite, tenta o modelo "lite" antes de desistir.
+    if ((e as { status?: number }).status !== 429 || cfg.modeloGemini === GEMINI_RESERVA) throw e;
+    d = await postJson(url(GEMINI_RESERVA), body, { 'x-goog-api-key': key });
+  }
   const c = d.candidates?.[0];
   const texto = (c?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
   if (!texto) throw new Error('A IA não respondeu (resposta vazia ou bloqueada). Tente reformular.');
@@ -94,12 +103,66 @@ async function groq(sistema: string, msgs: Msg[], opcoes: { json?: boolean }): P
   return { texto: d.choices?.[0]?.message?.content ?? '', fontes: [] };
 }
 
-function provedor(): (s: string, m: Msg[], o: { busca?: boolean; json?: boolean }) => Promise<{ texto: string; fontes: string[] }> {
+/** IA extra compatível com OpenAI: FreeLLMAPI no próprio PC (http://localhost:3001/v1, modelo "auto"), OpenRouter etc. */
+async function extra(sistema: string, msgs: Msg[], opcoes: { json?: boolean }): Promise<{ texto: string; fontes: string[] }> {
   const cfg = lerConfig();
-  if (cfg.provedorTexto === 'groq' && cfg.chaves.groq) return groq;
-  if (cfg.chaves.gemini) return gemini;
-  if (cfg.chaves.groq) return groq;
-  throw new Error('Cole uma chave grátis do Gemini ou do Groq na aba "Chaves" para usar o chat.');
+  const key = exigirChave('extra', 'IA extra');
+  const base = (cfg.urlExtra || 'http://localhost:3001/v1').trim().replace(/\/+$/, '');
+  let d: any;
+  try {
+    d = await postJson(
+      `${base}/chat/completions`,
+      {
+        model: cfg.modeloExtra.trim() || 'auto',
+        messages: [{ role: 'system', content: sistema }, ...msgs.map((m) => ({ role: m.papel === 'ia' ? 'assistant' : 'user', content: m.texto }))],
+        temperature: 0.8,
+        ...(opcoes.json ? { response_format: { type: 'json_object' } } : {}),
+      },
+      { Authorization: `Bearer ${key}` },
+    );
+  } catch (e) {
+    if ((e as { status?: number }).status) throw e;
+    // fetch falhou antes de responder: o programa (ex.: FreeLLMAPI) não está aberto. Conta como "fora do ar" para usar a reserva.
+    throw Object.assign(new Error(`IA extra não respondeu em ${base}. O FreeLLMAPI (ou o serviço) está aberto?`), { status: 503 });
+  }
+  return { texto: d.choices?.[0]?.message?.content ?? '', fontes: [] };
+}
+
+type FnIa = (s: string, m: Msg[], o: { busca?: boolean; json?: boolean }) => Promise<{ texto: string; fontes: string[] }>;
+
+/** Erros em que vale tentar o outro provedor: limite grátis (429) ou servidor fora do ar (5xx). */
+export function deveTrocarProvedor(e: unknown): boolean {
+  const st = (e as { status?: number })?.status;
+  return st === 429 || (typeof st === 'number' && st >= 500);
+}
+
+function provedor(): FnIa {
+  const cfg = lerConfig();
+  const todos: Array<[string, FnIa, boolean]> = [
+    ['Gemini', gemini, cfg.chaves.gemini],
+    ['Groq', groq, cfg.chaves.groq],
+    ['IA extra', extra, cfg.chaves.extra],
+  ];
+  const nomeEscolhido = cfg.provedorTexto === 'groq' ? 'Groq' : cfg.provedorTexto === 'extra' ? 'IA extra' : 'Gemini';
+  const ordem = [...todos.filter((t) => t[0] === nomeEscolhido), ...todos.filter((t) => t[0] !== nomeEscolhido)].filter((t) => t[2]);
+  if (!ordem.length) throw new Error('Cole uma chave grátis do Gemini ou do Groq na aba "Chaves" para usar o chat.');
+  if (ordem.length === 1) return ordem[0][1];
+  // Se a IA principal estiver no limite grátis ou fora do ar, responde com a próxima e avisa no topo da resposta.
+  return async (s, m, o) => {
+    let erro: unknown;
+    for (let i = 0; i < ordem.length; i++) {
+      try {
+        const r = await ordem[i][1](s, m, o);
+        if (i === 0 || o.json) return r;
+        const aviso = `> ℹ️ ${ordem[0][0]} chegou no limite grátis por agora, então esta resposta veio de **${ordem[i][0]}**${ordem[i][1] === gemini ? '' : ' (sem pesquisa no Google)'}. O limite volta sozinho.\n\n`;
+        return { texto: aviso + r.texto, fontes: r.fontes };
+      } catch (e) {
+        if (!deveTrocarProvedor(e)) throw e;
+        erro ??= e;
+      }
+    }
+    throw erro;
+  };
 }
 
 // ---------- métricas do YouTube ----------
@@ -167,7 +230,7 @@ export async function conversar(historico: MensagemChat[], texto: string, metric
   msgs.push({ papel: 'user', texto: extra ? `${texto}\n\n${extra}` : texto });
   const cfg = lerConfig();
   const fn = provedor();
-  const { texto: resp, fontes } = await fn(SISTEMA, msgs, { busca: cfg.provedorTexto !== 'groq' });
+  const { texto: resp, fontes } = await fn(SISTEMA, msgs, { busca: true });
   return fontes.length ? `${resp}\n\n**Fontes:** ${fontes.join(' · ')}` : resp;
 }
 
@@ -210,9 +273,9 @@ export async function gerarPlano(historico: MensagemChat[]): Promise<PlanoVideo>
   return normalizarPlano(extrairJson(texto));
 }
 
-export async function testarTexto(qual?: 'gemini' | 'groq'): Promise<string> {
-  const fn = qual === 'groq' ? groq : qual === 'gemini' ? gemini : provedor();
+export async function testarTexto(qual?: 'gemini' | 'groq' | 'extra'): Promise<string> {
+  const fn = qual === 'groq' ? groq : qual === 'gemini' ? gemini : qual === 'extra' ? extra : provedor();
   const { texto } = await fn('Responda só "ok".', [{ papel: 'user', texto: 'teste' }], {});
-  const extra = qual === 'groq' ? ` (modelo ${lerConfig().modeloGroq})` : '';
-  return `IA respondeu: ${texto.slice(0, 40)}${extra}`;
+  const modelo = qual === 'groq' ? ` (modelo ${lerConfig().modeloGroq})` : '';
+  return `IA respondeu: ${texto.slice(0, 40)}${modelo}`;
 }

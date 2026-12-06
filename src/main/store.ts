@@ -25,7 +25,7 @@ function gravarJson(arquivo: string, dados: unknown): void {
 }
 
 // ---------- chaves ----------
-const NOMES: NomeChave[] = ['gemini', 'groq', 'youtube', 'pollinations', 'cloudflare', 'elevenlabs', 'zernio'];
+const NOMES: NomeChave[] = ['gemini', 'groq', 'youtube', 'pollinations', 'cloudflare', 'elevenlabs', 'zernio', 'extra'];
 const arqChaves = (): string => join(base(), 'chaves.json');
 
 function lerChaves(): Record<string, string> {
@@ -60,6 +60,8 @@ const PADRAO: Omit<Config, 'chaves'> = {
   provedorTexto: 'gemini',
   modeloGemini: 'gemini-flash-latest',
   modeloGroq: MODELO_GROQ_PADRAO,
+  urlExtra: 'http://localhost:3001/v1',
+  modeloExtra: 'auto',
   provedorImagem: 'pollinations',
   modeloPollinations: 'flux',
   provedorVoz: 'edge',

@@ -63,7 +63,7 @@ export function App(): React.JSX.Element {
       setProjeto(p);
       if (!l[0]) void recarregarLista();
       const cfg = await chamar<Config>('config.ler');
-      if (!cfg.chaves.gemini && !cfg.chaves.groq) setAba('chaves');
+      if (!cfg.chaves.gemini && !cfg.chaves.groq && !cfg.chaves.extra) setAba('chaves');
     })();
     return aoAtualizar((d) => setAtualizacao(d.versao));
   }, [recarregarLista]);
