@@ -16,6 +16,8 @@ export interface Palavra {
 
 export interface Cena {
   id: string;
+  /** parte do roteiro: GANCHO, CONTEXTO, ATO 1, VIRADA, DADO, FINAL... */
+  parte?: string;
   texto: string; // fala do locutor
   prompt: string; // prompt da imagem
   midia?: string; // caminho da imagem ou vídeo (absoluto)
@@ -79,6 +81,8 @@ export interface Projeto {
   vinheta: boolean;
   estiloVisual: string; // sufixo aplicado a todos os prompts de imagem
   roteiro: string;
+  /** respostas das perguntas que a IA fez antes de escrever o roteiro */
+  briefing?: Record<string, string>;
   skills: string[];
   legendaPost: string;
   hashtags: string[];
@@ -92,6 +96,16 @@ export interface MensagemChat {
   texto: string;
   em: string;
   metricas?: VideoMetrica[];
+  /** perguntas que a IA faz antes de montar o roteiro */
+  perguntas?: Pergunta[];
+  /** marca a mensagem com as respostas (o chat escreve o roteiro a partir dela) */
+  briefing?: boolean;
+}
+
+export interface Pergunta {
+  id: string;
+  pergunta: string;
+  opcoes: string[];
 }
 
 export interface VideoMetrica {
@@ -168,7 +182,7 @@ export interface PlanoVideo {
   titulo: string;
   roteiro: string;
   estiloVisual: string;
-  cenas: Array<{ texto: string; prompt: string; movimento?: Movimento; carimbo?: string }>;
+  cenas: Array<{ texto: string; prompt: string; movimento?: Movimento; carimbo?: string; parte?: string; transicao?: Transicao }>;
   skills: string[];
   legendaPost: string;
   hashtags: string[];
@@ -178,6 +192,10 @@ export const VOZES_PT = [
   { id: 'pt-BR-AntonioNeural', nome: 'Antonio (masculina)' },
   { id: 'pt-BR-FranciscaNeural', nome: 'Francisca (feminina)' },
   { id: 'pt-BR-ThalitaMultilingualNeural', nome: 'Thalita (feminina, multilíngue)' },
+  { id: 'en-US-AndrewMultilingualNeural', nome: 'Andrew (masculina grave, multilíngue)' },
+  { id: 'en-US-BrianMultilingualNeural', nome: 'Brian (masculina, multilíngue)' },
+  { id: 'de-DE-FlorianMultilingualNeural', nome: 'Florian (masculina, multilíngue)' },
+  { id: 'en-US-AvaMultilingualNeural', nome: 'Ava (feminina, multilíngue)' },
   { id: 'pt-PT-DuarteNeural', nome: 'Duarte (Portugal)' },
   { id: 'pt-PT-RaquelNeural', nome: 'Raquel (Portugal)' },
 ];

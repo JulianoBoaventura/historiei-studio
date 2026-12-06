@@ -1,5 +1,12 @@
 # Novidades
 
+## 0.2.0
+- Chat pergunta antes de montar: depois do tema, a IA mostra o que está em alta e 3 ideias e faz perguntas com botões (qual ideia, perguntas do próprio tema, entonação do locutor, voz, tipo de imagem, como as imagens se mexem, troca de cenas, estilo de legenda e duração). Tudo com opção "Outra…". As respostas já ajustam a voz, o estilo das imagens, a legenda e o ritmo na Edição.
+- Roteiro de nível profissional: gancho nos 3 primeiros segundos, contexto com data e local, atos que sobem a tensão, virada, dado forte e final em loop, frases curtas para o ouvido, pausas dramáticas marcadas e palavras-chave. Botões: Gancho mais forte, Mais suspense, Encurtar 20%, Outra ideia.
+- Prompts de imagem melhores: cena primeiro, enquadramento, luz e clima, personagem fixo repetido em todas as cenas, composição vertical e sem texto na imagem.
+- Novo painel "📝 Roteiro" na Edição (aberto em tela larga): todas as cenas com a parte (GANCHO, ATO 1...), fala e prompt editáveis, contagem de palavras e tempo, "✨ Revisar tudo" com pedido livre, "✨ Reescrever" uma cena e "🎨 Melhorar" o prompt da imagem.
+- Vozes novas (multilíngues do Edge, grátis): Andrew (masculina grave), Brian, Florian e Ava.
+
 ## 0.1.4
 - Legenda: as palavras não saem mais grudadas na prévia ("Existeum som").
 - Legenda com muito mais opções: 7 estilos prontos (Viral amarelo, Caixa na palavra, Documentário, Faixa preta, Impacto vermelho, Neon, Minimal), altura livre na tela, faixa atrás da frase ou caixa colorida na palavra falada, cor e opacidade do fundo, sombra, animação (pop ou pulo), zoom da palavra falada, espaço entre letras, revelar palavra por palavra e cor própria para palavras-chave. Mais fontes do Windows.

@@ -73,6 +73,8 @@ const metodos: Record<string, Metodo> = {
   'chat.metricas': (nicho: string, dias: number, curtos: boolean) => ai.metricasYoutube(nicho, dias, curtos),
   'chat.enviar': (historico: MensagemChat[], texto: string, metricas: []) => ai.conversar(historico, texto, metricas),
   'chat.plano': (historico: MensagemChat[]) => ai.gerarPlano(historico),
+  'roteiro.reescrever': (p: Projeto, pedido: string, indice?: number) => ai.reescrever(p, pedido, indice),
+  'cena.melhorarPrompt': (p: Projeto, c: Cena) => ai.melhorarPrompt(p, c),
   // cenas
   'cena.imagem': async (p: Projeto, c: Cena): Promise<Partial<Cena>> => ({ midia: await media.gerarImagem(p, c), midiaTipo: 'imagem' }),
   'cena.voz': (p: Projeto, c: Cena) => media.gerarVoz(p, c),

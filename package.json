@@ -1,7 +1,7 @@
 {
   "name": "historiei-studio",
   "productName": "HISTORIEI Studio",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Estúdio simples: chat de tendências, edição de vídeo e postagem pela Zernio, com APIs gratuitas.",
   "main": "./out/main/index.js",
   "author": "Juliano Boaventura",

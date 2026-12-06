@@ -136,3 +136,22 @@ hr { border: 0; border-top: 1px solid var(--borda); margin: 12px 0; }
 .tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tabela td, .tabela th { border-bottom: 1px solid var(--borda); padding: 6px; text-align: left; }
 .banner { background: #1d3a29; border-bottom: 1px solid #285a3d; padding: 6px 14px; display: flex; gap: 10px; align-items: center; }
+
+/* perguntas antes do roteiro */
+.perguntas { margin-top: 12px; border-top: 1px solid var(--borda); padding-top: 10px; }
+.perguntas-tit { font-weight: 700; color: var(--acento); margin-bottom: 8px; }
+.pergunta { margin-bottom: 10px; }
+.pergunta-txt { font-weight: 600; margin-bottom: 5px; }
+.pergunta .chips { margin-bottom: 4px; }
+.pergunta input { width: 100%; max-width: 420px; }
+.chip.ativa { background: #ffb02018; }
+
+/* roteiro editável */
+.edit.largo { grid-template-columns: 1fr 560px; }
+.rot-cena { border: 1px solid var(--borda); border-radius: 8px; padding: 8px; margin-bottom: 8px; background: var(--bg); }
+.rot-cena.sel { border-color: var(--acento); }
+.rot-cab { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.rot-cab input { width: 110px; font-weight: 700; text-transform: uppercase; font-size: 12px; padding: 3px 6px; }
+.rot-cena textarea { width: 100%; min-height: 52px; }
+.rot-info { font-size: 11px; color: var(--fraco); }
+.rot-total { position: sticky; top: -12px; background: var(--painel); padding: 6px 0 8px; z-index: 1; border-bottom: 1px solid var(--borda); margin-bottom: 8px; }

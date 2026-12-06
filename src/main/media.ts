@@ -20,7 +20,8 @@ const stamp = (): string => Date.now().toString(36);
 
 // ---------- imagens ----------
 export function promptCompleto(p: Projeto, c: Cena): string {
-  return [c.prompt || c.texto, p.estiloVisual].filter(Boolean).join(', ');
+  const composicao = p.formato === '9:16' ? 'vertical composition, subject centered' : p.formato === '1:1' ? 'square composition' : 'widescreen composition';
+  return [c.prompt || limparFala(c.texto), p.estiloVisual, `${composicao}, sharp focus, no text, no letters, no watermark`].filter(Boolean).join(', ');
 }
 
 async function imagemCloudflare(conta: string, prompt: string, seed: number): Promise<Buffer> {

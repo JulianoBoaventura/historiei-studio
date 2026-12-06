@@ -5,7 +5,8 @@ import { duracaoTransicao, estiloLegenda, limparFala, palavrasChave, partesDaFal
 import { lerSilencioInicial } from '../src/main/media';
 import { movimentoFiltro, quadros } from '../src/main/render';
 import { palavrasDoEdge, distribuir, esperaPollinations } from '../src/main/media';
-import { deveTrocarProvedor, extrairJson, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { deveTrocarProvedor, extrairJson, modoDoChat, normalizarPlano, tabelaCompacta } from '../src/main/ai';
+import { aplicarBriefing, extrairPerguntas, perguntasFixas, textoBriefing } from '../src/shared/briefing';
 import { montarLegenda } from '../src/main/zernio';
 import { legendaNoTempo, cenaNoTempo } from '../src/renderer/src/Player';
 import { MODELO_GROQ_PADRAO, erroDeModelo, escolherModeloGroq, modeloGroqAtual } from '../src/shared/groq';
@@ -159,5 +160,35 @@ describe('transições', () => {
     expect(duracaoTransicao({ transicaoSeg: 0.3 }, cenas, 1)).toBeCloseTo(0.3);
     expect(duracaoTransicao({}, cenas, 2)).toBe(0);
     expect(duracaoTransicao({ transicaoSeg: 1 }, cenas, 3)).toBeCloseTo(0.133, 2);
+  });
+});
+
+describe('perguntas antes do roteiro', () => {
+  it('tira o bloco de perguntas da resposta', () => {
+    const r = extrairPerguntas('Ideias...\n\n```perguntas\n[{"pergunta":"Qual das 3 ideias?","opcoes":["A","B","C"]}]\n```');
+    expect(r.texto).toBe('Ideias...');
+    expect(r.perguntas).toEqual([{ id: 'ia1', pergunta: 'Qual das 3 ideias?', opcoes: ['A', 'B', 'C'] }]);
+    expect(extrairPerguntas('sem bloco').perguntas).toEqual([]);
+  });
+  it('sabe a etapa da conversa', () => {
+    expect(modoDoChat([], 'naufrágios')).toBe('pesquisa');
+    expect(modoDoChat([{ papel: 'ia', texto: 'x', em: '', perguntas: [{ id: 'a', pergunta: 'b', opcoes: [] }] }], 'BRIEFING (minhas respostas)')).toBe('roteiro');
+    expect(modoDoChat([{ papel: 'user', texto: 'x', em: '', briefing: true }], 'mais curto')).toBe('livre');
+  });
+  it('aplica as respostas no projeto', () => {
+    const p = { voz: 'pt-BR-AntonioNeural', velocidade: 0, tom: 0, estiloVisual: '', legenda: { ...est }, cenas: [] } as never;
+    const r = { entonacao: 'Grave e misteriosa', voz: 'Feminina (Francisca)', imagens: 'Anime', legenda: 'Caixa na palavra', ritmo: 'Rápido (cortes secos)' };
+    const n = aplicarBriefing(p, r);
+    expect(n.velocidade).toBe(-10);
+    expect(n.voz).toBe('pt-BR-FranciscaNeural');
+    expect(n.estiloVisual).toContain('anime');
+    expect(n.legenda.fundo).toBe('caixaPalavra');
+    expect(n.transicaoSeg).toBe(0.2);
+    expect(textoBriefing(perguntasFixas(p), { ...r, duracao: '60 a 75 s' })).toMatch(/^BRIEFING[\s\S]*150 a 175 palavras/);
+  });
+  it('plano guarda a parte e a transição de cada cena', () => {
+    const pl = normalizarPlano({ cenas: [{ texto: 'a', prompt: 'b', parte: 'gancho', transicao: 'flash' }, { texto: 'c', prompt: 'd', transicao: 'xx' }] });
+    expect(pl.cenas[0]).toMatchObject({ parte: 'GANCHO', transicao: 'corte' });
+    expect(pl.cenas[1].transicao).toBe('dissolver');
   });
 });

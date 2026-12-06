@@ -5,7 +5,7 @@ import { VOZES_PT } from '../../../shared/types';
 import { aoProgresso, chamar, novoId, urlMidia } from '../api';
 import { useApp } from '../App';
 import { Player, cenaNoTempo, inicios } from '../Player';
-import { PRESETS_LEGENDA, estiloLegenda } from '../../../shared/estilo';
+import { PRESETS_LEGENDA, estiloLegenda, limparFala, partesDaFala } from '../../../shared/estilo';
 
 const MOVIMENTOS: Array<[Movimento, string]> = [
   ['zoom-in', 'Zoom entrando'],
@@ -125,6 +125,26 @@ export function Edicao(): React.JSX.Element {
   const set = <K extends keyof Projeto>(k: K, v: Projeto[K]): void => mudar((x) => ({ ...x, [k]: v }));
   const setLeg = (patch: Partial<Projeto['legenda']>): void => mudar((x) => ({ ...x, legenda: { ...x.legenda, ...patch } }));
   const leg = estiloLegenda(p.legenda);
+  const [pedidoIa, setPedidoIa] = useState('');
+  const palavrasTotal = p.cenas.reduce((s, c) => s + limparFala(c.texto).split(/\s+/).filter(Boolean).length, 0);
+  const falaEstimada = palavrasTotal / 2.5 + p.cenas.reduce((s, c) => s + partesDaFala(c.texto).reduce((t, x) => t + x.pausa, 0), 0);
+
+  async function revisarTudo(): Promise<void> {
+    const falas = await ocupar('roteiro', 'texto', () => chamar<string[]>('roteiro.reescrever', p, pedidoIa));
+    if (!falas) return;
+    mudar((x) => ({ ...x, cenas: x.cenas.map((c, i) => ({ ...c, texto: falas[i] ?? c.texto })) }));
+    avisar('Roteiro revisado. As vozes das cenas que mudaram precisam ser refeitas ("Gerar o que falta").', 'ok');
+  }
+
+  async function reescreverCena(c: Cena, i: number): Promise<void> {
+    const falas = await ocupar(c.id, 'texto', () => chamar<string[]>('roteiro.reescrever', p, pedidoIa, i));
+    if (falas?.[0]) mudarCena(c.id, { texto: falas[0] });
+  }
+
+  async function promptMelhor(c: Cena): Promise<void> {
+    const novo = await ocupar(c.id, 'prompt', () => chamar<string>('cena.melhorarPrompt', p, c));
+    if (novo) mudarCena(c.id, { prompt: novo });
+  }
 
   /** Insere um marcador na fala onde está o cursor (ex.: [pausa]). */
   function inserirNaFala(c: Cena, marca: string): void {
@@ -299,7 +319,7 @@ export function Edicao(): React.JSX.Element {
   })();
 
   return (
-    <div className="edit">
+    <div className={`edit ${painel === 'roteiro' ? 'largo' : ''}`}>
       <div className="edit-barra">
         <button className="btn" onClick={() => novaCena()}>
           ＋ Cena
@@ -360,12 +380,12 @@ export function Edicao(): React.JSX.Element {
         <div className="lado-abas">
           {(
             [
+              ['roteiro', '📝 Roteiro'],
               ['cena', 'Cena'],
               ['voz', 'Voz'],
               ['legenda', 'Legenda'],
               ['visual', 'Visual'],
               ['musica', 'Música'],
-              ['roteiro', 'Roteiro'],
             ] as Array<[Painel, string]>
           ).map(([id, r]) => (
             <button key={id} className={painel === id ? 'ativa' : ''} onClick={() => setPainel(id)}>
@@ -755,23 +775,75 @@ export function Edicao(): React.JSX.Element {
 
           {painel === 'roteiro' && (
             <>
-              <label className="campo">
-                <span>Roteiro</span>
-                <textarea rows={8} value={p.roteiro} onChange={(e) => set('roteiro', e.target.value)} />
-              </label>
-              <label className="campo">
-                <span>Skills necessárias (uma por linha)</span>
-                <textarea rows={6} value={p.skills.join('\n')} onChange={(e) => set('skills', e.target.value.split('\n'))} />
-              </label>
+              <div className="rot-total">
+                <div className="linha wrap" style={{ marginBottom: 6 }}>
+                  <b>Roteiro</b>
+                  <span className="fraco">
+                    {p.cenas.length} cenas · {palavrasTotal} palavras · ~{Math.round(falaEstimada)} s de fala
+                  </span>
+                </div>
+                <div className="linha" style={{ gap: 6 }}>
+                  <input type="text" style={{ flex: 1 }} value={pedidoIa} placeholder="Pedido para a IA (ex.: mais suspense no ato 2)" onChange={(e) => setPedidoIa(e.target.value)} />
+                  <button className="btn prim" disabled={!!ocupadas.roteiro || !p.cenas.length} onClick={() => void revisarTudo()}>
+                    {ocupadas.roteiro ? '⏳' : '✨'} Revisar tudo
+                  </button>
+                </div>
+                <div className="chips" style={{ marginTop: 6, marginBottom: 0 }}>
+                  {['Gancho mais forte', 'Mais suspense', 'Mais pausas dramáticas', 'Encurtar 20%', 'Linguagem mais simples'].map((x) => (
+                    <button key={x} className={`chip ${pedidoIa === x ? 'ativa' : ''}`} onClick={() => setPedidoIa(x)}>
+                      {x}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {p.cenas.map((c, i) => (
+                <div key={c.id} className={`rot-cena ${c.id === selId ? 'sel' : ''}`} onClick={() => setSelId(c.id)}>
+                  <div className="rot-cab">
+                    <b>{i + 1}</b>
+                    <input type="text" value={c.parte ?? ''} placeholder="PARTE" onChange={(e) => mudarCena(c.id, { parte: e.target.value.toUpperCase() })} />
+                    <span className="rot-info">{c.duracao.toFixed(1)} s</span>
+                    {c.audio && c.vozDe !== undefined && c.vozDe !== c.texto && <span className="rot-info" style={{ color: 'var(--acento)' }}>voz desatualizada</span>}
+                    <div className="espaco" />
+                    <button className="btn peq" title="Reescrever só esta fala com a IA (usa o pedido de cima)" disabled={!!ocupadas[c.id]} onClick={(e) => (e.stopPropagation(), void reescreverCena(c, i))}>
+                      {ocupadas[c.id] === 'texto' ? '⏳' : '✨'} Reescrever
+                    </button>
+                    <button className="btn peq" title="Tocar a partir desta cena" onClick={(e) => (e.stopPropagation(), selecionar(c), setPainel('roteiro'))}>
+                      ▶
+                    </button>
+                  </div>
+                  <textarea rows={3} value={c.texto} placeholder="Fala do locutor. Use [pausa] e *palavra-chave*." onChange={(e) => mudarCena(c.id, { texto: e.target.value })} />
+                  <div className="linha" style={{ gap: 6, marginTop: 4 }}>
+                    <textarea rows={2} style={{ flex: 1, fontSize: 12, minHeight: 36 }} value={c.prompt} placeholder="Prompt da imagem (inglês)" onChange={(e) => mudarCena(c.id, { prompt: e.target.value })} />
+                    <button className="btn peq" title="A IA escreve um prompt de imagem melhor para esta fala" disabled={!!ocupadas[c.id]} onClick={(e) => (e.stopPropagation(), void promptMelhor(c))}>
+                      {ocupadas[c.id] === 'prompt' ? '⏳' : '🎨'} Melhorar
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <button className="btn" onClick={() => novaCena(p.cenas.length - 1)}>
+                ＋ Cena no fim
+              </button>
+              <hr />
+              <details>
+                <summary className="fraco">Roteiro original, skills e prompts</summary>
+                <label className="campo" style={{ marginTop: 8 }}>
+                  <span>Roteiro em texto corrido</span>
+                  <textarea rows={6} value={p.roteiro} onChange={(e) => set('roteiro', e.target.value)} />
+                </label>
+                <label className="campo">
+                  <span>Skills necessárias (uma por linha)</span>
+                  <textarea rows={5} value={p.skills.join('\n')} onChange={(e) => set('skills', e.target.value.split('\n'))} />
+                </label>
+              </details>
               <button
                 className="btn"
                 onClick={() =>
                   void navigator.clipboard
-                    .writeText(p.cenas.map((c, i) => `Cena ${i + 1} (${c.duracao}s)\nFala: ${c.texto}\nPrompt: ${[c.prompt, p.estiloVisual].filter(Boolean).join(', ')}`).join('\n\n'))
-                    .then(() => avisar('Prompts copiados.', 'ok'))
+                    .writeText(p.cenas.map((c, i) => `Cena ${i + 1}${c.parte ? ` · ${c.parte}` : ''} (${c.duracao}s)\nFala: ${c.texto}\nPrompt: ${[c.prompt, p.estiloVisual].filter(Boolean).join(', ')}`).join('\n\n'))
+                    .then(() => avisar('Roteiro e prompts copiados.', 'ok'))
                 }
               >
-                📋 Copiar todos os prompts
+                📋 Copiar roteiro e prompts
               </button>
               <hr />
               <div className="fraco" style={{ marginBottom: 6 }}>
