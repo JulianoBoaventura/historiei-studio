@@ -247,7 +247,7 @@ export async function exportar(p: Projeto, aoProgresso: (etapa: string, atual: n
   writeFileSync(join(tmp, 'voz.txt'), lista(cenasReais.map((_, i) => arq(i, 'voz.wav'))));
 
   const duracaoTotal = cenasReais.reduce((s, c) => s + c.duracao, 0);
-  writeFileSync(join(tmp, 'legenda.ass'), gerarAss(cenasReais, p.legenda, w, h));
+  writeFileSync(join(tmp, 'legenda.ass'), gerarAss(p.semCarimbo ? cenasReais.map((c) => ({ ...c, carimbo: undefined })) : cenasReais, p.legenda, w, h));
 
   const saidaDir = lerConfig().pastaSaida;
   mkdirSync(saidaDir, { recursive: true });

@@ -10,6 +10,7 @@ import { ESTILOS_IMAGEM, estiloDoTexto, type EstiloImagem } from '../../../share
 import { animacaoValida, precisaAnimar } from '../../../shared/animacao';
 import { pedirInstalacao, useIa } from '../ia';
 import { PainelLances } from './Lances';
+import { EditorLance, cenaDeLance } from './EditorLance';
 
 const VISUAIS: Array<[Visual, string]> = [
   ['ia', '🎨 Imagem de IA'],
@@ -79,6 +80,7 @@ export function Edicao(): React.JSX.Element {
   const [tempo, setTempo] = useState(0);
   const [tocando, setTocando] = useState(false);
   const [ocupadas, setOcupadas] = useState<Record<string, string>>({});
+  const [editarLance, setEditarLance] = useState<string | null>(null);
   const [lote, setLote] = useState<Progresso | null>(null);
   const [exportando, setExportando] = useState<Progresso | null>(null);
   const [zoom, setZoom] = useState(28);
@@ -130,6 +132,7 @@ export function Edicao(): React.JSX.Element {
   useEffect(() => {
     const h = (e: KeyboardEvent): void => {
       const alvo = e.target as HTMLElement;
+      if (editarLance) return; // o editor de lance cuida das teclas
       if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(alvo.tagName)) {
         e.preventDefault();
         setTocando((t) => !t);
@@ -137,7 +140,7 @@ export function Edicao(): React.JSX.Element {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, []);
+  }, [editarLance]);
 
   const mudarCena = (id: string, patch: Partial<Cena>): void => mudar((x) => ({ ...x, cenas: x.cenas.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const set = <K extends keyof Projeto>(k: K, v: Projeto[K]): void => mudar((x) => ({ ...x, [k]: v }));
@@ -513,6 +516,18 @@ export function Edicao(): React.JSX.Element {
 
   return (
     <div className={`edit ${painel === 'roteiro' ? 'largo' : ''}`}>
+      {editarLance && (
+        <EditorLance
+          p={p}
+          cenaId={editarLance}
+          aoMudar={mudarCena}
+          aoTrocarCena={(id) => {
+            setEditarLance(id);
+            setSelId(id);
+          }}
+          aoFechar={() => setEditarLance(null)}
+        />
+      )}
       <div className="edit-barra">
         <button className="btn" onClick={() => novaCena()}>
           ＋ Cena
@@ -698,6 +713,11 @@ export function Edicao(): React.JSX.Element {
                         📁 Importar foto/vídeo
                       </button>
                     </div>
+                    {sel.visual === 'lance' && (sel.midiaTipo === 'video' || !!(p.lances ?? []).length) && (
+                      <button className="btn prim" style={{ marginBottom: 12, width: '100%' }} onClick={() => setEditarLance(sel.id)}>
+                        ✂️ Editar lance (vídeo inteiro)
+                      </button>
+                    )}
                     {sel.midiaTipo === 'video' && sel.visual === 'lance' && (
                       <>
                         <label className="campo">
@@ -773,8 +793,19 @@ export function Edicao(): React.JSX.Element {
                     </select>
                   </label>
                   <label className="campo">
-                    <span>Carimbo (data/local)</span>
-                    <input type="text" value={sel.carimbo ?? ''} placeholder="ex.: 14 ABR 1912 · ATLÂNTICO" onChange={(e) => mudarCena(sel.id, { carimbo: e.target.value })} />
+                    <span>
+                      Carimbo (data/local){' '}
+                      {p.semCarimbo ? (
+                        <a href="#" onClick={(e) => (e.preventDefault(), mudar((x) => ({ ...x, semCarimbo: false })))}>
+                          (escondido em todas · mostrar)
+                        </a>
+                      ) : (
+                        <a href="#" onClick={(e) => (e.preventDefault(), mudar((x) => ({ ...x, semCarimbo: true })))}>
+                          (esconder em todas)
+                        </a>
+                      )}
+                    </span>
+                    <input type="text" value={sel.carimbo ?? ''} placeholder="vazio = sem carimbo nesta cena" onChange={(e) => mudarCena(sel.id, { carimbo: e.target.value })} />
                   </label>
                 </div>
                 {sel.midiaTipo === 'video' && (
@@ -831,6 +862,9 @@ export function Edicao(): React.JSX.Element {
             <>
               <label className="linha" style={{ marginBottom: 10 }}>
                 <input type="checkbox" checked={leg.ativa} onChange={(e) => setLeg({ ativa: e.target.checked })} /> Mostrar legenda palavra por palavra
+              </label>
+              <label className="linha" style={{ marginBottom: 10 }}>
+                <input type="checkbox" checked={!p.semCarimbo} onChange={(e) => mudar((x) => ({ ...x, semCarimbo: !e.target.checked }))} /> Mostrar carimbo de data/local (ex.: "10 DEZ 2026 · SÃO PAULO")
               </label>
               <div className="fraco" style={{ marginBottom: 6 }}>
                 Estilos prontos
@@ -1227,7 +1261,7 @@ export function Edicao(): React.JSX.Element {
                 onClick={() => selecionar(c)}
                 title={c.texto}
               >
-                {c.midia && (c.midiaTipo === 'video' ? <video src={urlMidia(c.midia)} muted /> : <img src={urlMidia(c.midia)} alt="" />)}
+                {c.midia && (c.midiaTipo === 'video' ? <video key={`${c.midia}@${c.inicioVideo ?? 0}`} src={`${urlMidia(c.midia)}#t=${(c.inicioVideo ?? 0) + 0.5}`} muted preload="metadata" onDoubleClick={() => cenaDeLance(c) && setEditarLance(c.id)} /> : <img src={urlMidia(c.midia)} alt="" />)}
                 <span className="falta">
                   {ocupadas[c.id] ? '⏳' : ''}
                   {!c.midia ? '🖼' : ''}

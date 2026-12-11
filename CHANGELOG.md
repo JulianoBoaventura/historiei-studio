@@ -1,5 +1,11 @@
 # Novidades
 
+## 0.5.1
+- Lances: a prévia não fica mais preta e o "🔄 Trocar lance" troca de verdade. O player não conseguia pular para o meio do vídeo baixado; agora consegue.
+- Novo "✂️ Editar lance": abre o vídeo baixado inteiro numa janela grande, com a faixa laranja do trecho que entra na cena. Dá para tocar, voltar e avançar (5 s, 1 s ou quadro a quadro), clicar nas trocas de câmera achadas, "📍 Começar o trecho aqui", "🏁 Terminar aqui" (muda a duração da cena), "👁 Ver só o trecho", escolher outro vídeo baixado, enquadramento e som original, e ir para a cena anterior ou a próxima sem fechar. Duplo clique na miniatura da cena também abre.
+- Opção de esconder o carimbo de data/local ("10 DEZ 2026 · SÃO PAULO") em todas as cenas: aba Legenda ou no campo Carimbo da cena.
+- A prévia do enquadramento "vídeo inteiro" mostra o fundo desfocado, igual ao vídeo final. A miniatura da cena mostra o começo do trecho.
+
 ## 0.5.0
 - Chat para tudo: escolha o tipo do vídeo (Automático, ⚽ Cortes de futebol, 🗣️ Fofoca, 🤯 Curiosidade, 📜 História). O roteiro agora fala como um amigo contando a novidade (nada de narrador de documentário), separa o que é fato do que é rumor e diz quem deu a notícia.
 - API do Claude (paga) no chat: pesquisa na web com as fontes no fim da resposta, ideias e roteiros melhores. Escolha o modelo na aba Chaves (Opus, Sonnet ou Haiku). Se o Claude ficar sem crédito ou fora do ar, o app responde com o Gemini/Groq e avisa.
