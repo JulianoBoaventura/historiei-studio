@@ -102,6 +102,8 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   const [w, h] = DIMENSOES[projeto.formato];
   const { i, local } = cenaNoTempo(projeto.cenas, tempo);
   const c = projeto.cenas[i];
+  // lance: o trecho começa no meio do vídeo baixado
+  const inicioV = c && c.midiaTipo === 'video' ? (c.inicioVideo ?? 0) : 0;
 
   useLayoutEffect(() => {
     const el = caixa.current?.parentElement;
@@ -136,8 +138,8 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
     if (tocando) return;
     if (audio.current) audio.current.dataset.src = '';
     const lento = c && animacaoValida(c) ? fatorLento(c.duracao, c.animacaoDur ?? 0) : 1;
-    if (video.current) video.current.currentTime = Math.min(local / lento, (video.current.duration || 1e9) - 0.05);
-  }, [tempo, tocando, local]);
+    if (video.current) video.current.currentTime = Math.min(inicioV + local / lento, (video.current.duration || 1e9) - 0.05);
+  }, [tempo, tocando, local, inicioV]);
 
   useEffect(() => {
     const v = video.current;
@@ -147,7 +149,7 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
     v.volume = anim ? 0 : (c?.volumeVideo ?? 0);
     v.playbackRate = 1 / lento;
     if (tocando) {
-      v.currentTime = local / lento;
+      v.currentTime = inicioV + local / lento;
       void v.play().catch(() => undefined);
     } else v.pause();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +192,11 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   const camada = (cena: Cena, t: number, estilo: React.CSSProperties = {}, comRef = true): React.JSX.Element => (
     <div style={{ position: 'absolute', inset: 0, filter: FILTRO_CSS[projeto.filtro], ...estilo }}>
       {cena.midia && cena.midiaTipo === 'video' ? (
-        comRef ? <video ref={video} src={urlMidia(cena.midia)} muted={!cena.volumeVideo} playsInline /> : <div style={{ position: 'absolute', inset: 0, background: '#000' }} />
+        comRef ? (
+          <video ref={video} src={urlMidia(cena.midia)} muted={!cena.volumeVideo} playsInline style={cena.enquadramento === 'faixa' ? { objectFit: 'contain', background: '#111' } : undefined} />
+        ) : (
+          <div style={{ position: 'absolute', inset: 0, background: '#000' }} />
+        )
       ) : cena.midia && animacaoValida(cena) ? (
         comRef ? (
           <video key={cena.animacao} ref={video} src={urlMidia(cena.animacao)} muted playsInline style={{ transform: transformar(cena, t) }} />

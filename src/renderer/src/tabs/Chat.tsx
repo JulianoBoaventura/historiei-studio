@@ -1,13 +1,27 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import type { Cena, MensagemChat, Pergunta, PlanoVideo, VideoMetrica } from '../../../shared/types';
-import { ANIMACOES, aplicarBriefing, perguntasFixas, textoBriefing } from '../../../shared/briefing';
+import type { Cena, MensagemChat, Pergunta, PlanoVideo, TipoVideo, VideoMetrica } from '../../../shared/types';
+import { ANIMACOES, aplicarBriefing, perguntasFixas, respostasPadrao, textoBriefing } from '../../../shared/briefing';
 import { chamar, novoId } from '../api';
 import { useApp } from '../App';
 import { Markdown } from '../Markdown';
 import { estiloPorNome } from '../../../shared/estilos-animacao';
 
-const SUGESTOES = ['Histórias reais que ninguém conhece', 'Mistérios não resolvidos', 'Curiosidades de história do Brasil', 'Finanças pessoais', 'Fatos sobre o espaço', 'Crimes reais'];
+const TIPOS: Array<{ id: TipoVideo; nome: string; dica: string }> = [
+  { id: 'auto', nome: '✨ Automático', dica: 'A IA escolhe o formato pelo tema' },
+  { id: 'cortes', nome: '⚽ Cortes de futebol', dica: 'Rumor ou notícia de jogador, com lances dele, cards e thumbnail' },
+  { id: 'fofoca', nome: '🗣️ Fofoca / famosos', dica: 'Boato x confirmado, sempre com a fonte' },
+  { id: 'curiosidade', nome: '🤯 Curiosidade', dica: 'Fato surpreendente explicado de um jeito simples' },
+  { id: 'historia', nome: '📜 História real', dica: 'História contada como fofoca entre amigos' },
+];
+
+const SUGESTOES: Record<TipoVideo, string[]> = {
+  auto: ['O rumor de transferência mais quente da semana', 'A fofoca de famoso que tá todo mundo comentando', 'Curiosidade que parece mentira mas é real', 'O que tá bombando no Brasil hoje'],
+  cortes: ['Yuri Alberto pode sair do Corinthians para o Bayern?', 'O jogador brasileiro que mais valorizou em 2026', 'O rumor mais quente do mercado da bola hoje', 'A joia da base que os gigantes da Europa querem'],
+  fofoca: ['A treta de famosos que tá bombando agora', 'O casal famoso que terminou essa semana', 'A polêmica do reality show do momento', 'O famoso que sumiu das redes e o motivo'],
+  curiosidade: ['Coisas do dia a dia que têm origem bizarra', 'Fatos sobre o espaço que dão medo', 'Quanto ganha de verdade um jogador da Série A', 'Lugares proibidos no mundo'],
+  historia: ['Histórias reais que ninguém conhece', 'Mistérios não resolvidos do Brasil', 'O golpe mais ousado da história', 'Crimes reais que chocaram o país'],
+};
 
 const fmt = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} mi` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} mil` : String(n));
 
@@ -33,19 +47,12 @@ function Metricas({ lista }: { lista: VideoMetrica[] }): React.JSX.Element {
   );
 }
 
-const PADRAO_RESPOSTA: Record<string, string> = {
-  entonacao: 'Grave e misteriosa',
-  voz: 'Masculina (Antonio)',
-  imagens: 'Documentário realista',
-  animacao: 'Dinâmica, variando bastante',
-  ritmo: 'Fluido (dissolver entre as cenas)',
-  legenda: 'Viral amarelo',
-  duracao: '60 a 75 s',
-};
-
 /** Perguntas da IA antes de escrever o roteiro: escolha por botões ou escreva outra resposta. */
-function CartaoPerguntas({ perguntas, ocupado, aoEnviar }: { perguntas: Pergunta[]; ocupado: boolean; aoEnviar: (r: Record<string, string>) => void }): React.JSX.Element {
-  const [resp, setResp] = useState<Record<string, string>>(() => Object.fromEntries(perguntas.map((q) => [q.id, PADRAO_RESPOSTA[q.id] ?? q.opcoes[0] ?? ''])));
+function CartaoPerguntas({ perguntas, tipo, ocupado, aoEnviar }: { perguntas: Pergunta[]; tipo: TipoVideo; ocupado: boolean; aoEnviar: (r: Record<string, string>) => void }): React.JSX.Element {
+  const [resp, setResp] = useState<Record<string, string>>(() => {
+    const padrao = respostasPadrao(tipo);
+    return Object.fromEntries(perguntas.map((q) => [q.id, padrao[q.id] && q.opcoes.includes(padrao[q.id]) ? padrao[q.id] : (q.opcoes[0] ?? '')]));
+  });
   const [outra, setOutra] = useState<Record<string, boolean>>({});
   return (
     <div className="perguntas">
@@ -83,6 +90,9 @@ export function Chat(): React.JSX.Element {
   const [curtos, setCurtos] = useState(true);
   const [pesquisar, setPesquisar] = useState(true);
   const [ocupado, setOcupado] = useState('');
+  // próximo envio começa um assunto novo (a IA esquece a conversa anterior e pesquisa de novo)
+  const [novoAssunto, setNovoAssunto] = useState(false);
+  const tipo: TipoVideo = projeto.tipo ?? 'auto';
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,20 +103,30 @@ export function Chat(): React.JSX.Element {
     const t = msg.trim();
     if (!t || ocupado) return;
     setTexto('');
-    const nicho = projeto.nicho || t;
+    const novo = !briefing && (novoAssunto || !projeto.chat.length);
+    setNovoAssunto(false);
+    // assunto novo: as métricas usam o tema digitado agora (e não o nicho antigo)
+    const nicho = novo ? t.slice(0, 80) : projeto.nicho || t;
     let metricas: VideoMetrica[] = [];
     if (pesquisar && config.chaves.youtube && !briefing) {
       setOcupado('Buscando métricas no YouTube…');
       metricas = (await tentar(() => chamar<VideoMetrica[]>('chat.metricas', nicho, dias, curtos))) ?? [];
     }
     const historico = projeto.chat;
-    const minha: MensagemChat = { papel: 'user', texto: t, em: new Date().toISOString(), metricas: metricas.length ? metricas : undefined, ...(briefing ? { briefing: true } : {}) };
-    mudar((p) => ({ ...p, nicho: p.nicho || t.slice(0, 60), chat: [...p.chat, minha] }));
-    setOcupado(briefing ? 'Escrevendo o roteiro com as suas respostas…' : 'A IA está pesquisando e escrevendo…');
-    const resp = await tentar(() => chamar<{ texto: string; perguntas?: Pergunta[] }>('chat.enviar', historico, t, metricas));
+    const minha: MensagemChat = {
+      papel: 'user',
+      texto: t,
+      em: new Date().toISOString(),
+      metricas: metricas.length ? metricas : undefined,
+      ...(briefing ? { briefing: true } : {}),
+      ...(novo && projeto.chat.length ? { novoAssunto: true } : {}),
+    };
+    mudar((p) => ({ ...p, nicho: novo ? t.slice(0, 60) : p.nicho || t.slice(0, 60), chat: [...p.chat, minha] }));
+    setOcupado(briefing ? 'Escrevendo o roteiro com as suas respostas…' : novo ? 'Pesquisando o que tá rolando sobre isso…' : 'A IA está pensando…');
+    const resp = await tentar(() => chamar<{ texto: string; perguntas?: Pergunta[] }>('chat.enviar', historico, t, metricas, tipo, novo && historico.length > 0));
     if (resp) {
       // tema novo: a IA pergunta antes de montar (perguntas do tema + as fixas do app)
-      const perguntas = resp.perguntas ? [...resp.perguntas, ...perguntasFixas(projeto)] : undefined;
+      const perguntas = resp.perguntas?.length ? [...resp.perguntas, ...perguntasFixas(projeto, tipo)] : undefined;
       mudar((p) => ({ ...p, chat: [...p.chat, { papel: 'ia', texto: resp.texto, em: new Date().toISOString(), ...(perguntas ? { perguntas } : {}) }] }));
     }
     setOcupado('');
@@ -114,7 +134,7 @@ export function Chat(): React.JSX.Element {
 
   async function paraEdicao(): Promise<void> {
     setOcupado('Separando o roteiro em cenas…');
-    const plano = await tentar(() => chamar<PlanoVideo>('chat.plano', projeto.chat));
+    const plano = await tentar(() => chamar<PlanoVideo>('chat.plano', projeto.chat, tipo));
     setOcupado('');
     if (!plano) return;
     if (projeto.cenas.length && !confirm(`Substituir as ${projeto.cenas.length} cenas atuais pelo novo roteiro?`)) return;
@@ -123,12 +143,14 @@ export function Chat(): React.JSX.Element {
       id: novoId(),
       parte: c.parte,
       texto: c.texto,
-      prompt: c.prompt,
+      prompt: c.visual === 'card' ? '' : c.prompt,
       acao: c.acao,
-      duracao: Math.max(2.5, Math.min(8, c.texto.split(/\s+/).length / 2.4)),
-      movimento: c.movimento ?? anim?.movimentos[i % anim.movimentos.length] ?? 'zoom-in',
+      duracao: Math.max(2, Math.min(8, c.texto.split(/\s+/).length / 2.4)),
+      movimento: c.visual === 'lance' ? 'parado' : (c.movimento ?? anim?.movimentos[i % anim.movimentos.length] ?? 'zoom-in'),
       carimbo: c.carimbo,
       transicao: i === 0 ? 'corte' : (c.transicao ?? 'dissolver'),
+      visual: c.visual ?? 'ia',
+      ...(c.card ? { card: c.card } : {}),
     }));
     mudar((p) => ({
       ...p,
@@ -140,12 +162,18 @@ export function Chat(): React.JSX.Element {
       legendaPost: plano.legendaPost,
       hashtags: plano.hashtags,
       cenas,
+      ...(plano.personagem ? { personagem: plano.personagem } : {}),
+      // texto novo: as imagens antigas da thumbnail não servem mais
+      ...(plano.thumbnail ? { thumbnail: { texto: plano.thumbnail, selo: plano.selo ?? p.thumbnail?.selo } } : {}),
     }));
-    avisar(`${cenas.length} cenas criadas. Agora gere as imagens e as vozes.`, 'ok');
+    const precisaLances = cenas.some((c) => c.visual === 'lance' || c.visual === 'foto');
+    avisar(precisaLances ? `${cenas.length} cenas criadas. Na Edição, baixe os lances${plano.personagem ? ` de ${plano.personagem}` : ''} e clique em "Gerar tudo".` : `${cenas.length} cenas criadas. Agora clique em "Gerar tudo" na Edição.`, 'ok');
     irPara('edicao');
   }
 
-  const temIa = config.chaves.gemini || config.chaves.groq || config.chaves.extra;
+  const temIa = config.chaves.claude || config.chaves.gemini || config.chaves.groq || config.chaves.extra;
+  const iaAtual = config.chaves[config.provedorTexto] ? config.provedorTexto : (['claude', 'gemini', 'groq', 'extra'] as const).find((x) => config.chaves[x]);
+  const NOME_IA: Record<string, string> = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq', extra: 'IA extra' };
 
   return (
     <div className="chat">
@@ -170,20 +198,36 @@ export function Chat(): React.JSX.Element {
           <input type="checkbox" checked={curtos} onChange={(e) => setCurtos(e.target.checked)} /> Só vídeos curtos
         </label>
         {projeto.chat.length > 0 && (
+          <button className={`btn peq ${novoAssunto ? 'prim' : ''}`} title="A próxima mensagem começa um tema novo: a IA pesquisa de novo e esquece o assunto anterior" onClick={() => setNovoAssunto((x) => !x)}>
+            {novoAssunto ? '✓ Próxima mensagem é assunto novo' : '🆕 Novo assunto'}
+          </button>
+        )}
+        {projeto.chat.length > 0 && (
           <button className="btn peq" onClick={() => confirm('Limpar a conversa?') && mudar((p) => ({ ...p, chat: [] }))}>
             Limpar
           </button>
         )}
       </div>
+      <div className="chips tipos-video" style={{ padding: '6px 16px 0' }}>
+        {TIPOS.map((x) => (
+          <button key={x.id} className={`chip ${tipo === x.id ? 'ativa' : ''}`} title={x.dica} onClick={() => mudar((p) => ({ ...p, tipo: x.id }))}>
+            {x.nome}
+          </button>
+        ))}
+        {iaAtual && <span className="fraco" style={{ marginLeft: 'auto', alignSelf: 'center' }}>IA: {NOME_IA[iaAtual]}</span>}
+      </div>
 
       <div className="msgs">
         {!projeto.chat.length && (
           <div className="vazio">
-            <h2>Sobre o que vai ser o vídeo?</h2>
-            <p>Diga o tema. A IA mostra o que está em alta e 3 ideias, faz algumas perguntas (voz, imagens, legenda, ritmo e o que mais precisar) e só então escreve o roteiro completo, cena por cena.</p>
+            <h2>Qual a fofoca de hoje?</h2>
+            <p>
+              Manda o tema: um rumor de futebol, uma fofoca de famoso, uma curiosidade ou uma história. A IA pesquisa o que tá rolando, separa o que é fato do que é boato, dá 3 ideias,
+              faz algumas perguntas e escreve o roteiro no tom de amigo contando a novidade.
+            </p>
             {!temIa && (
               <p>
-                Primeiro cole uma chave grátis do Gemini na aba{' '}
+                Primeiro cole a chave do Claude (paga) ou uma chave grátis do Gemini na aba{' '}
                 <a href="#" onClick={(e) => (e.preventDefault(), irPara('chaves'))}>
                   Chaves
                 </a>
@@ -191,8 +235,8 @@ export function Chat(): React.JSX.Element {
               </p>
             )}
             <div className="sugestoes">
-              {SUGESTOES.map((s) => (
-                <button key={s} className="chip" onClick={() => (mudar((p) => ({ ...p, nicho: s })), void enviar(`Pesquise o nicho "${s}" e monte o vídeo.`))}>
+              {SUGESTOES[tipo].map((s) => (
+                <button key={s} className="chip" onClick={() => void enviar(`Quero um vídeo sobre: ${s}. Pesquise o que tá rolando.`)}>
                   {s}
                 </button>
               ))}
@@ -205,7 +249,9 @@ export function Chat(): React.JSX.Element {
             {m.metricas && <Metricas lista={m.metricas} />}
             {m.papel === 'ia' && i === projeto.chat.length - 1 && m.perguntas?.length ? (
               <CartaoPerguntas
+                key={`${i}-${tipo}`}
                 perguntas={m.perguntas}
+                tipo={tipo}
                 ocupado={!!ocupado}
                 aoEnviar={(r) => {
                   mudar((p) => aplicarBriefing(p, r));
@@ -220,8 +266,11 @@ export function Chat(): React.JSX.Element {
                 <button className="btn" disabled={!!ocupado} onClick={() => void enviar('Deixe o gancho mais forte e mais chocante, sem mudar o resto.')}>
                   Gancho mais forte
                 </button>
-                <button className="btn" disabled={!!ocupado} onClick={() => void enviar('Mais suspense: mais loops abertos e pausas dramáticas nos momentos certos.')}>
-                  Mais suspense
+                <button className="btn" disabled={!!ocupado} onClick={() => void enviar('Deixe mais com cara de fofoca entre amigos: mais "olha isso", mais curiosidade e loops abertos, sem inventar nada.')}>
+                  Mais fofoca
+                </button>
+                <button className="btn" disabled={!!ocupado} onClick={() => void enviar('Pesquise de novo se saiu alguma novidade sobre isso hoje e atualize o roteiro se precisar.')}>
+                  Tem novidade?
                 </button>
                 <button className="btn" disabled={!!ocupado} onClick={() => void enviar('Encurte o roteiro em 20% sem perder os fatos principais.')}>
                   Encurtar 20%
@@ -243,7 +292,7 @@ export function Chat(): React.JSX.Element {
       <div className="chat-pe">
         <textarea
           value={texto}
-          placeholder="Escreva aqui… (Enter envia, Shift+Enter quebra linha)"
+          placeholder={novoAssunto || !projeto.chat.length ? 'Qual o tema? Ex.: "o Yuri Alberto vai pro Bayern?" (Enter envia)' : 'Peça ajustes ou pergunte algo… (Enter envia, Shift+Enter quebra linha)'}
           onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {

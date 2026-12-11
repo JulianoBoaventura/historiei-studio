@@ -2,6 +2,7 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import type { Config, NomeChave } from '../../../shared/types';
 import { MODELO_GROQ_PADRAO } from '../../../shared/groq';
+import { MODELOS_CLAUDE, MODELO_CLAUDE_PADRAO } from '../../../shared/claude';
 import { chamar } from '../api';
 import { useApp } from '../App';
 import { pedirInstalacao, useIa } from '../ia';
@@ -18,6 +19,7 @@ interface Servico {
 }
 
 const SERVICOS: Servico[] = [
+  { chave: 'claude', nome: 'Claude (Anthropic)', para: 'Chat principal: pesquisa na web, ideias, roteiro e escolha dos lances', gratis: 'Pago por uso (créditos da sua conta). Quando estiver sem crédito, o app usa as IAs grátis', link: 'https://console.anthropic.com/settings/keys', teste: 'claude', opcional: true },
   { chave: 'gemini', nome: 'Google Gemini', para: 'Chat, pesquisa no Google e roteiro', gratis: 'Grátis com conta Google (limite diário generoso)', link: 'https://aistudio.google.com/apikey', teste: 'gemini' },
   { chave: 'groq', nome: 'Groq', para: 'Chat reserva e transcrição de vídeos (Whisper)', gratis: 'Grátis com limite por minuto', link: 'https://console.groq.com/keys', teste: 'groq', opcional: true },
   { chave: 'extra', nome: 'IA extra (FreeLLMAPI, OpenRouter...)', para: 'Mais uma reserva para o chat, compatível com OpenAI', gratis: 'FreeLLMAPI: grátis, roda no seu PC e junta várias IAs grátis', link: 'https://github.com/tashfeenahmed/freellmapi', teste: 'extra', opcional: true },
@@ -25,7 +27,10 @@ const SERVICOS: Servico[] = [
   { chave: 'zernio', nome: 'Zernio', para: 'Postar e agendar no TikTok, Instagram, YouTube', gratis: 'Conforme seu plano na Zernio', link: 'https://zernio.com', teste: 'zernio' },
   { chave: 'pollinations', nome: 'Pollinations', para: 'Imagens (modelo FLUX)', gratis: 'Sem chave: 1 imagem a cada 45 s. Com chave: sem fila', link: 'https://enter.pollinations.ai', opcional: true },
   { chave: 'cloudflare', nome: 'Cloudflare Workers AI', para: 'Imagens FLUX rápidas', gratis: 'Grátis: cerca de 100+ imagens por dia', link: 'https://dash.cloudflare.com/profile/api-tokens', opcional: true },
-  { chave: 'elevenlabs', nome: 'ElevenLabs', para: 'Voz premium (opcional)', gratis: 'Grátis: 10 mil caracteres por mês', link: 'https://elevenlabs.io/app/settings/api-keys', opcional: true },
+  { chave: 'fal', nome: 'fal.ai', para: 'Imagens pagas de alta qualidade (FLUX Pro e outros)', gratis: 'Pago por imagem (centavos de dólar cada)', link: 'https://fal.ai/dashboard/keys', opcional: true },
+  { chave: 'elevenlabs', nome: 'ElevenLabs', para: 'Voz premium (opcional)', gratis: 'Grátis: 10 mil caracteres por mês, só com as vozes padrão ou as suas', link: 'https://elevenlabs.io/app/settings/api-keys', opcional: true },
+  { chave: 'voicestudio', nome: 'VoiceStudio (no seu PC)', para: 'Voz grátis e clonada rodando no seu computador (API igual à da ElevenLabs)', gratis: 'Grátis. A chave só é preciso se você ligou senha no VoiceStudio', link: 'https://github.com/search?q=voicestudio&type=repositories', opcional: true },
+
 ];
 
 export function Chaves(): React.JSX.Element {
@@ -74,7 +79,8 @@ export function Chaves(): React.JSX.Element {
         <div className="card">
           <h3 className="titulo">Como funciona</h3>
           <p style={{ margin: 0 }}>
-            Para começar só precisa da chave grátis do <b>Gemini</b>. Voz (Edge TTS) e imagens (Pollinations) já funcionam sem chave. As chaves ficam só neste
+            Para começar só precisa da chave grátis do <b>Gemini</b>. Com a chave do <b>Claude</b> (paga), o chat pesquisa melhor na web, escreve roteiros mais fortes e escolhe os lances
+            olhando os vídeos; se faltar crédito, o app volta sozinho para as IAs grátis. Voz (Edge TTS) e imagens (Pollinations) já funcionam sem chave. As chaves ficam só neste
             computador, criptografadas pelo Windows, e nunca vão para o código nem para o GitHub.
           </p>
         </div>
@@ -187,9 +193,21 @@ export function Chaves(): React.JSX.Element {
                 </div>
               )}
               {s.chave === 'elevenlabs' && (
+                <EscolherVoz qual="elevenlabs" atual={config.vozElevenLabs} pronto={!!config.chaves.elevenlabs} aoEscolher={(id) => void salvarCfg({ vozElevenLabs: id, provedorVoz: 'elevenlabs' })} />
+              )}
+              {s.chave === 'voicestudio' && (
+                <>
+                  <label className="campo" style={{ marginTop: 8 }}>
+                    <span>Endereço do VoiceStudio</span>
+                    <input type="text" defaultValue={config.urlVoiceStudio} onBlur={(e) => void salvarCfg({ urlVoiceStudio: e.target.value.trim() || 'http://127.0.0.1:3900/elevenlabs' })} />
+                  </label>
+                  <EscolherVoz qual="voicestudio" atual={config.vozVoiceStudio} pronto aoEscolher={(id) => void salvarCfg({ vozVoiceStudio: id, provedorVoz: 'voicestudio' })} />
+                </>
+              )}
+              {s.chave === 'fal' && (
                 <label className="campo" style={{ marginTop: 8 }}>
-                  <span>ID da voz (Voice ID)</span>
-                  <input type="text" defaultValue={config.vozElevenLabs} onBlur={(e) => void salvarCfg({ vozElevenLabs: e.target.value })} />
+                  <span>Modelo da fal.ai</span>
+                  <input type="text" defaultValue={config.modeloFal} onBlur={(e) => void salvarCfg({ modeloFal: e.target.value.trim() || 'fal-ai/flux-pro/v1.1' })} />
                 </label>
               )}
               <div className="linha" style={{ marginTop: 8 }}>
@@ -215,9 +233,20 @@ export function Chaves(): React.JSX.Element {
             <label className="campo">
               <span>IA do chat</span>
               <select value={config.provedorTexto} onChange={(e) => void salvarCfg({ provedorTexto: e.target.value as Config['provedorTexto'] })}>
-                <option value="gemini">Gemini (pesquisa no Google)</option>
+                <option value="claude">Claude (pago, pesquisa na web, o melhor)</option>
+                <option value="gemini">Gemini (grátis, pesquisa no Google)</option>
                 <option value="groq">Groq (mais rápido, sem pesquisa)</option>
                 <option value="extra">IA extra (FreeLLMAPI, OpenRouter...)</option>
+              </select>
+            </label>
+            <label className="campo">
+              <span>Modelo do Claude</span>
+              <select value={config.modeloClaude || MODELO_CLAUDE_PADRAO} onChange={(e) => void salvarCfg({ modeloClaude: e.target.value })}>
+                {MODELOS_CLAUDE.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nome} · {m.preco}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="campo">
@@ -234,6 +263,7 @@ export function Chaves(): React.JSX.Element {
                 <option value="pollinations">Pollinations (grátis, sem chave)</option>
                 <option value="cloudflare">Cloudflare FLUX (grátis com chave)</option>
                 <option value="gemini">Gemini imagem (usa a chave do Gemini)</option>
+                <option value="fal">fal.ai FLUX Pro (pago, melhor qualidade)</option>
               </select>
             </label>
             <label className="campo">
@@ -241,8 +271,17 @@ export function Chaves(): React.JSX.Element {
               <select value={config.provedorVoz} onChange={(e) => void salvarCfg({ provedorVoz: e.target.value as Config['provedorVoz'] })}>
                 <option value="edge">Edge TTS (grátis, ilimitado)</option>
                 <option value="elevenlabs">ElevenLabs (10 mil caracteres/mês grátis)</option>
+                <option value="voicestudio">VoiceStudio (no seu PC)</option>
               </select>
             </label>
+            {config.provedorVoz !== 'edge' && (
+              <div className="campo" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn peq" onClick={() => void testar('voz', 'voz')}>
+                  Testar a voz
+                </button>
+                <span style={{ fontSize: 12 }}>{resultado.voz}</span>
+              </div>
+            )}
             <label className="campo">
               <span>Placa de vídeo no render</span>
               <select value={config.encoder} onChange={(e) => void salvarCfg({ encoder: e.target.value as Config['encoder'] })}>
@@ -270,6 +309,60 @@ export function Chaves(): React.JSX.Element {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface VozDisponivel {
+  id: string;
+  nome: string;
+  tipo: string;
+  liberada: boolean;
+  descricao?: string;
+}
+
+/** Lista as vozes da conta e deixa escolher. Vozes da biblioteca da ElevenLabs aparecem bloqueadas no plano grátis. */
+function EscolherVoz({ qual, atual, pronto, aoEscolher }: { qual: 'elevenlabs' | 'voicestudio'; atual: string; pronto: boolean; aoEscolher: (id: string) => void }): React.JSX.Element {
+  const [vozes, setVozes] = useState<VozDisponivel[] | null>(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  async function carregar(): Promise<void> {
+    setCarregando(true);
+    setErro('');
+    try {
+      setVozes(await chamar<VozDisponivel[]>('vozes.listar', qual));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e));
+    }
+    setCarregando(false);
+  }
+  const atualNaLista = vozes?.find((v) => v.id === atual);
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="linha" style={{ gap: 8 }}>
+        <label className="campo" style={{ flex: 1, margin: 0 }}>
+          <span>Voz</span>
+          {vozes ? (
+            <select value={atualNaLista ? atual : ''} onChange={(e) => e.target.value && aoEscolher(e.target.value)}>
+              <option value="">{atual && !atualNaLista ? `(${atual} não está na sua conta)` : 'Escolha uma voz'}</option>
+              {vozes.map((v) => (
+                <option key={v.id} value={v.id} disabled={!v.liberada}>
+                  {v.liberada ? '✓' : '🔒'} {v.nome}
+                  {v.descricao ? ` · ${v.descricao}` : ''}
+                  {v.liberada ? '' : ' (biblioteca: só no plano pago)'}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input type="text" value={atual || '(nenhuma escolhida)'} readOnly />
+          )}
+        </label>
+        <button className="btn peq" disabled={!pronto || carregando} onClick={() => void carregar()} style={{ alignSelf: 'flex-end' }}>
+          {carregando ? 'Carregando…' : 'Carregar minhas vozes'}
+        </button>
+      </div>
+      {erro && <div style={{ marginTop: 6, fontSize: 12 }}>❌ {erro}</div>}
+      {qual === 'elevenlabs' && <div className="fraco" style={{ fontSize: 12, marginTop: 4 }}>No plano grátis só dá para usar as vozes padrão da ElevenLabs e as que você criou. Vozes da biblioteca (🔒) precisam de plano pago.</div>}
     </div>
   );
 }

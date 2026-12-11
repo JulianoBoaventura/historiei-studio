@@ -1,7 +1,7 @@
 {
   "name": "historiei-studio",
   "productName": "HISTORIEI Studio",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Estúdio simples: chat de tendências, edição de vídeo e postagem pela Zernio, com APIs gratuitas.",
   "main": "./out/main/index.js",
   "author": "Juliano Boaventura",
@@ -15,6 +15,7 @@
     "dist:win": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@zernio/node": "^0.2.1948",
     "7zip-bin": "^5.2.0",
     "electron-updater": "^6.8.11",

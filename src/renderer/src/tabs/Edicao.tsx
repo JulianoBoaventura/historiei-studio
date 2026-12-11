@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import type { Cena, Exportacao, Filtro, Formato, Movimento, Progresso, Projeto, Transicao } from '../../../shared/types';
+import type { Card, Cena, Exportacao, Filtro, Formato, Movimento, Progresso, Projeto, Transicao, Visual } from '../../../shared/types';
 import { VOZES_PT } from '../../../shared/types';
 import { aoProgresso, chamar, novoId, urlMidia } from '../api';
 import { useApp } from '../App';
@@ -9,6 +9,14 @@ import { PRESETS_LEGENDA, estiloLegenda, limparFala, partesDaFala } from '../../
 import { ESTILOS_IMAGEM, estiloDoTexto, type EstiloImagem } from '../../../shared/estilos-animacao';
 import { animacaoValida, precisaAnimar } from '../../../shared/animacao';
 import { pedirInstalacao, useIa } from '../ia';
+import { PainelLances } from './Lances';
+
+const VISUAIS: Array<[Visual, string]> = [
+  ['ia', '🎨 Imagem de IA'],
+  ['lance', '⚽ Lance (trecho de vídeo)'],
+  ['foto', '📸 Foto (close do jogador)'],
+  ['card', '🪧 Card com texto'],
+];
 
 const MOVIMENTOS: Array<[Movimento, string]> = [
   ['zoom-in', 'Zoom entrando'],
@@ -37,7 +45,7 @@ const FILTROS: Array<[Filtro, string]> = [
 ];
 const FONTES = ['Arial Black', 'Impact', 'Segoe UI Black', 'Segoe UI', 'Bahnschrift', 'Franklin Gothic Medium', 'Verdana', 'Tahoma', 'Georgia', 'Cambria', 'Trebuchet MS', 'Calibri', 'Courier New', 'Comic Sans MS'];
 
-type Painel = 'cena' | 'voz' | 'legenda' | 'visual' | 'musica' | 'roteiro';
+type Painel = 'cena' | 'voz' | 'legenda' | 'visual' | 'musica' | 'roteiro' | 'lances';
 
 function dividirTexto(t: string): [string, string] {
   const frases = t.match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
@@ -49,6 +57,18 @@ function dividirTexto(t: string): [string, string] {
   const m = Math.ceil(ws.length / 2);
   return [ws.slice(0, m).join(' '), ws.slice(m).join(' ')];
 }
+
+/** Campos que o "distribuir/trocar lance" pode mudar numa cena. */
+const camposDeMidia = (c: Cena): Partial<Cena> => ({
+  midia: c.midia,
+  midiaTipo: c.midiaTipo,
+  inicioVideo: c.inicioVideo,
+  volumeVideo: c.volumeVideo,
+  enquadramento: c.enquadramento,
+  movimento: c.movimento,
+  animacao: c.animacao,
+  animacaoDe: c.animacaoDe,
+});
 
 const seg = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -121,6 +141,20 @@ export function Edicao(): React.JSX.Element {
 
   const mudarCena = (id: string, patch: Partial<Cena>): void => mudar((x) => ({ ...x, cenas: x.cenas.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const set = <K extends keyof Projeto>(k: K, v: Projeto[K]): void => mudar((x) => ({ ...x, [k]: v }));
+  /** Troca o visual da cena e limpa a mídia que não serve mais. */
+  const mudarVisual = (c: Cena, v: Visual): void =>
+    mudarCena(c.id, {
+      visual: v,
+      midia: undefined,
+      midiaTipo: undefined,
+      inicioVideo: undefined,
+      animacao: undefined,
+      animacaoDe: undefined,
+      ...(v === 'card' && !c.card ? { card: { tipo: 'frase', titulo: limparFala(c.texto).split(/[.!?]/)[0].slice(0, 80), linhas: [] } } : {}),
+      ...(v === 'lance' ? { movimento: 'parado' as Movimento } : c.visual === 'lance' ? { movimento: 'zoom-in' as Movimento } : {}),
+      // card vindo do chat não tem prompt: a imagem de IA usa a fala
+      ...(v === 'ia' && !c.prompt.trim() ? { prompt: limparFala(c.texto) } : {}),
+    });
   const setLeg = (patch: Partial<Projeto['legenda']>): void => mudar((x) => ({ ...x, legenda: { ...x.legenda, ...patch } }));
   const leg = estiloLegenda(p.legenda);
   const [pedidoIa, setPedidoIa] = useState('');
@@ -182,14 +216,14 @@ export function Edicao(): React.JSX.Element {
 
   const gerarImagem = (c: Cena): Promise<unknown> =>
     ocupar(c.id, 'imagem', async () => {
-      const patch = await chamar<Partial<Cena>>('cena.imagem', p, c);
+      const patch = await chamar<Partial<Cena>>('cena.imagem', pRef.current, c);
       mudarCena(c.id, patch);
       return true; // sem isto o lote achava que toda cena tinha dado erro
     });
 
   const gerarVoz = (c: Cena): Promise<unknown> =>
     ocupar(c.id, 'voz', async () => {
-      const patch = await chamar<Partial<Cena>>('cena.voz', p, c);
+      const patch = await chamar<Partial<Cena>>('cena.voz', pRef.current, c);
       mudarCena(c.id, { ...patch, vozDe: c.texto });
       return true;
     });
@@ -236,9 +270,52 @@ export function Edicao(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ia?.instalado]);
 
+  /** Junta nas cenas atuais só as cenas que voltaram do "distribuir lances". */
+  function aplicarLances(novas: Cena[], ids?: string[]): Cena[] {
+    const mapa = new Map(novas.filter((c) => (c.visual === 'lance' || c.visual === 'foto') && (!ids || ids.includes(c.id))).map((c) => [c.id, c]));
+    // só os campos de mídia: o resto da cena (fala, voz, edições feitas enquanto esperava) fica como está agora
+    const juntar = (lista: Cena[]): Cena[] => lista.map((c) => (mapa.has(c.id) ? { ...c, ...camposDeMidia(mapa.get(c.id)!) } : c));
+    mudar((x) => ({ ...x, cenas: juntar(x.cenas) }));
+    return juntar(pRef.current.cenas);
+  }
+
+  const gerarCard = (c: Cena, proj: Projeto = pRef.current): Promise<unknown> =>
+    ocupar(c.id, 'card', async () => {
+      const patch = await chamar<Partial<Cena>>('cena.card', proj, c);
+      mudarCena(c.id, patch);
+      return true;
+    });
+
+  const trocarLance = (c: Cena): Promise<unknown> =>
+    ocupar(c.id, 'lance', async () => {
+      const nova = await chamar<Cena>('lances.trocar', pRef.current, c.id);
+      mudarCena(c.id, camposDeMidia(nova));
+      return true;
+    });
+
   async function gerarTudo(soVozes = false): Promise<void> {
-    const pend = p.cenas.flatMap((c) => [
-      ...(!soVozes && !c.midia ? [{ c, tipo: 'imagem' as const }] : []),
+    let atuais = pRef.current.cenas;
+    const projetoId = pRef.current.id;
+    if (!soVozes) {
+      // 1) lances e fotos do jogador (precisam vir antes dos cards, que usam a foto de fundo)
+      const semLance = atuais.filter((c) => (c.visual === 'lance' || c.visual === 'foto') && !c.midia);
+      if (semLance.length && (pRef.current.lances ?? []).length) {
+        setLote({ etapa: 'Escolhendo os melhores lances', atual: 0, total: 1 });
+        const ids = semLance.map((c) => c.id);
+        const novas = await tentar(() => chamar<Cena[]>('lances.distribuir', pRef.current, ids));
+        if (pRef.current.id !== projetoId) return setLote(null);
+        if (novas) atuais = aplicarLances(novas, ids);
+        setLote(null);
+        const sem = atuais.filter((c) => ids.includes(c.id) && !c.midia).length;
+        if (sem) avisar(`${sem} cena(s) ficaram sem lance (não sobrou trecho livre). Baixe mais um vídeo na aba ⚽ Lances.`, 'info');
+      } else if (semLance.length) {
+        avisar(`${semLance.length} cena(s) pedem lances do jogador. Abra a aba "⚽ Lances", baixe 1 ou 2 vídeos e clique em "Gerar o que falta" de novo.`, 'info');
+        setPainel('lances');
+      }
+    }
+    const proj = { ...pRef.current, cenas: atuais };
+    const pend = atuais.flatMap((c) => [
+      ...(!soVozes && !c.midia && c.visual !== 'lance' && c.visual !== 'foto' ? [{ c, tipo: c.visual === 'card' && c.card ? ('card' as const) : ('imagem' as const) }] : []),
       ...(c.texto.trim() && (soVozes || !c.audio || c.vozDe !== c.texto) ? [{ c, tipo: 'voz' as const }] : []),
     ]);
     if (!pend.length) {
@@ -250,10 +327,11 @@ export function Edicao(): React.JSX.Element {
     let erros = 0;
     let seguidos = 0;
     for (let k = 0; k < pend.length; k++) {
-      if (cancelarLote.current) break;
-      const etapa = pend[k].tipo === 'imagem' ? (lento ? 'Gerando imagens (grátis: 1 a cada 45 s)' : 'Gerando imagens') : 'Gerando vozes';
+      if (cancelarLote.current || pRef.current.id !== projetoId) break;
+      const tipo = pend[k].tipo;
+      const etapa = tipo === 'imagem' ? (lento ? 'Gerando imagens (grátis: 1 a cada 45 s)' : 'Gerando imagens') : tipo === 'card' ? 'Montando os cards' : 'Gerando vozes';
       setLote({ etapa, atual: k, total: pend.length });
-      const r = await (pend[k].tipo === 'imagem' ? gerarImagem(pend[k].c) : gerarVoz(pend[k].c));
+      const r = await (tipo === 'imagem' ? gerarImagem(pend[k].c) : tipo === 'card' ? gerarCard(pend[k].c, proj) : gerarVoz(pend[k].c));
       if (r === undefined) {
         erros++;
         seguidos++;
@@ -423,7 +501,7 @@ export function Edicao(): React.JSX.Element {
   }
 
   const semAnimar = p.cenas.filter(precisaAnimar).length;
-  const faltam = p.cenas.filter((c) => !c.midia).length + p.cenas.filter((c) => c.texto.trim() && (!c.audio || c.vozDe !== c.texto)).length + (ia?.compativel ? semAnimar : 0);
+  const faltam = p.cenas.filter((c) => !c.midia && !((c.visual === 'lance' || c.visual === 'foto') && !(p.lances ?? []).length)).length + p.cenas.filter((c) => c.texto.trim() && (!c.audio || c.vozDe !== c.texto)).length + (ia?.compativel ? semAnimar : 0);
   const larg = (c: Cena): number => Math.max(74, c.duracao * zoom);
   const posAgulha = (() => {
     if (!p.cenas.length) return 0;
@@ -506,6 +584,7 @@ export function Edicao(): React.JSX.Element {
               ['legenda', 'Legenda'],
               ['visual', 'Visual'],
               ['musica', 'Música'],
+              ['lances', '⚽ Lances'],
             ] as Array<[Painel, string]>
           ).map(([id, r]) => (
             <button key={id} className={painel === id ? 'ativa' : ''} onClick={() => setPainel(id)}>
@@ -569,18 +648,82 @@ export function Edicao(): React.JSX.Element {
                   )}
                 </div>
                 <label className="campo">
-                  <span>Prompt da imagem (o estilo da aba Visual é somado)</span>
-                  <textarea rows={4} value={sel.prompt} onChange={(e) => mudarCena(sel.id, { prompt: e.target.value })} />
+                  <span>Visual da cena</span>
+                  <select value={sel.visual ?? 'ia'} onChange={(e) => mudarVisual(sel, e.target.value as Visual)}>
+                    {VISUAIS.map(([v, r]) => (
+                      <option key={v} value={v}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <div className="linha wrap" style={{ marginBottom: 12 }}>
-                  <button className="btn" disabled={!!ocupadas[sel.id]} onClick={() => void gerarImagem(sel)}>
-                    {ocupadas[sel.id] === 'imagem' ? '⏳ Gerando…' : sel.midia ? '🎨 Outra imagem' : '🎨 Gerar imagem'}
-                  </button>
-                  <button className="btn" onClick={() => void importar(sel)}>
-                    📁 Importar foto/vídeo
-                  </button>
-                </div>
-                {sel.midiaTipo !== 'video' && (
+                {(sel.visual ?? 'ia') === 'ia' && (
+                  <>
+                    <label className="campo">
+                      <span>Prompt da imagem (o estilo da aba Visual é somado)</span>
+                      <textarea rows={4} value={sel.prompt} onChange={(e) => mudarCena(sel.id, { prompt: e.target.value })} />
+                    </label>
+                    <div className="linha wrap" style={{ marginBottom: 12 }}>
+                      <button className="btn" disabled={!!ocupadas[sel.id]} onClick={() => void gerarImagem(sel)}>
+                        {ocupadas[sel.id] === 'imagem' ? '⏳ Gerando…' : sel.midia ? '🎨 Outra imagem' : '🎨 Gerar imagem'}
+                      </button>
+                      <button className="btn" onClick={() => void importar(sel)}>
+                        📁 Importar foto/vídeo
+                      </button>
+                    </div>
+                  </>
+                )}
+                {(sel.visual === 'lance' || sel.visual === 'foto') && (
+                  <>
+                    <div className="dica">
+                      {sel.visual === 'lance' ? 'Trecho de jogo' : 'Close do jogador'}
+                      {sel.prompt ? `: ${sel.prompt}` : ''}. {!(p.lances ?? []).length && 'Baixe os vídeos na aba ⚽ Lances.'}
+                    </div>
+                    <div className="linha wrap" style={{ marginBottom: 12 }}>
+                      {sel.visual === 'lance' && (
+                        <button className="btn" disabled={!!ocupadas[sel.id] || !(p.lances ?? []).length} onClick={() => void trocarLance(sel)}>
+                          {ocupadas[sel.id] === 'lance' ? '⏳ Trocando…' : sel.midia ? '🔄 Trocar lance' : '⚽ Pegar um lance'}
+                        </button>
+                      )}
+                      {sel.visual === 'foto' && (
+                        <button
+                          className="btn"
+                          disabled={!!ocupadas[sel.id] || !(p.lances ?? []).length}
+                          onClick={() => void ocupar(sel.id, 'lance', async () => aplicarLances(await chamar<Cena[]>('lances.distribuir', { ...pRef.current, cenas: pRef.current.cenas.map((c) => (c.id === sel.id ? { ...c, midia: undefined } : c)) }, [sel.id]), [sel.id]))}
+                        >
+                          {ocupadas[sel.id] === 'lance' ? '⏳ Escolhendo…' : '📸 Outra foto dos lances'}
+                        </button>
+                      )}
+                      <button className="btn" onClick={() => void importar(sel)}>
+                        📁 Importar foto/vídeo
+                      </button>
+                    </div>
+                    {sel.midiaTipo === 'video' && sel.visual === 'lance' && (
+                      <>
+                        <label className="campo">
+                          <span>Começa em {(sel.inicioVideo ?? 0).toFixed(1)} s do vídeo</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={Math.max(1, ((p.lances ?? []).find((l) => l.arquivo === sel.midia)?.duracao ?? 600) - sel.duracao)}
+                            step={0.1}
+                            value={sel.inicioVideo ?? 0}
+                            onChange={(e) => mudarCena(sel.id, { inicioVideo: Number(e.target.value) })}
+                          />
+                        </label>
+                        <label className="campo">
+                          <span>Enquadramento</span>
+                          <select value={sel.enquadramento ?? 'preencher'} onChange={(e) => mudarCena(sel.id, { enquadramento: e.target.value as Cena['enquadramento'] })}>
+                            <option value="faixa">Vídeo inteiro com fundo desfocado (o desfoque aparece no vídeo exportado)</option>
+                            <option value="preencher">Preencher a tela (corta as laterais)</option>
+                          </select>
+                        </label>
+                      </>
+                    )}
+                  </>
+                )}
+                {sel.visual === 'card' && <EditorCard c={sel} ocupado={!!ocupadas[sel.id]} aoMudar={(card) => mudarCena(sel.id, { card })} aoGerar={() => void gerarCard(sel)} />}
+                {sel.midiaTipo !== 'video' && (sel.visual ?? 'ia') === 'ia' && (
                   <>
                     <label className="campo">
                       <span>🎬 O que se mexe na cena (animação com IA, em inglês)</span>
@@ -650,12 +793,14 @@ export function Edicao(): React.JSX.Element {
               <p className="fraco">Escolha uma cena na linha do tempo ou crie no Chat.</p>
             ))}
 
+          {painel === 'lances' && <PainelLances aoDistribuir={(cenas) => void aplicarLances(cenas)} />}
+
           {painel === 'voz' && (
             <>
               <p className="fraco">
-                Provedor: <b>{config.provedorVoz === 'elevenlabs' ? 'ElevenLabs' : 'Edge TTS (grátis, ilimitado)'}</b>. Troque na aba Chaves.
+                Provedor: <b>{config.provedorVoz === 'elevenlabs' ? 'ElevenLabs' : config.provedorVoz === 'voicestudio' ? 'VoiceStudio (no seu PC)' : 'Edge TTS (grátis, ilimitado)'}</b>. Troque na aba Chaves.
               </p>
-              {config.provedorVoz !== 'elevenlabs' && (
+              {config.provedorVoz === 'edge' && (
                 <label className="campo">
                   <span>Locutor</span>
                   <select value={p.voz} onChange={(e) => set('voz', e.target.value)}>
@@ -1108,5 +1253,58 @@ export function Edicao(): React.JSX.Element {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Edita o texto de um card (manchete, números ou frase) e gera a arte. */
+function EditorCard({ c, ocupado, aoMudar, aoGerar }: { c: Cena; ocupado: boolean; aoMudar: (card: Card) => void; aoGerar: () => void }): React.JSX.Element {
+  const card: Card = c.card ?? { tipo: 'frase', titulo: '', linhas: [] };
+  const set = (patch: Partial<Card>): void => aoMudar({ ...card, ...patch });
+  return (
+    <>
+      <div className="grade2">
+        <label className="campo">
+          <span>Tipo de card</span>
+          <select value={card.tipo} onChange={(e) => set({ tipo: e.target.value as Card['tipo'] })}>
+            <option value="manchete">📰 Manchete (notícia + fonte)</option>
+            <option value="numeros">📊 Números (estatísticas)</option>
+            <option value="frase">💬 Frase de impacto</option>
+          </select>
+        </label>
+        <label className="campo">
+          <span>Selo</span>
+          <select value={card.selo ?? ''} onChange={(e) => set({ selo: e.target.value || undefined })}>
+            {['', 'RUMOR', 'OFICIAL', 'URGENTE', 'EXCLUSIVO', 'BOMBA'].map((x) => (
+              <option key={x} value={x}>
+                {x || 'Sem selo'}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="campo">
+        <span>{card.tipo === 'numeros' ? 'Nome do jogador' : card.tipo === 'manchete' ? 'Manchete' : 'Frase'}</span>
+        <input type="text" value={card.titulo} onChange={(e) => set({ titulo: e.target.value })} />
+      </label>
+      <label className="campo">
+        <span>{card.tipo === 'numeros' ? 'Números (um por linha, ex.: 20 JOGOS)' : 'Linhas de apoio (uma por linha)'}</span>
+        <textarea rows={3} value={card.linhas.join('\n')} onChange={(e) => set({ linhas: e.target.value.split('\n').slice(0, 5) })} />
+      </label>
+      <div className="grade2">
+        <label className="campo">
+          <span>Fonte (quem deu)</span>
+          <input type="text" value={card.fonte ?? ''} placeholder="ex.: ge.globo" onChange={(e) => set({ fonte: e.target.value || undefined })} />
+        </label>
+        <label className="campo">
+          <span>Cor</span>
+          <input type="color" value={card.cor ?? '#E11D48'} onChange={(e) => set({ cor: e.target.value })} />
+        </label>
+      </div>
+      <div className="linha wrap" style={{ marginBottom: 12 }}>
+        <button className="btn" disabled={ocupado || !card.titulo.trim()} onClick={aoGerar}>
+          {ocupado ? '⏳ Montando…' : c.midia ? '🪧 Refazer card' : '🪧 Gerar card'}
+        </button>
+      </div>
+    </>
   );
 }

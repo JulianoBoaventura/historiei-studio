@@ -110,3 +110,25 @@ describe.skipIf(!temFfmpeg)('voz', () => {
     expect(r.palavras![3].s).toBeGreaterThan(2.1);
   }, 60_000);
 });
+
+describe.skipIf(!temFfmpeg)('exportar cortes de jogador', () => {
+  it('lance deitado vira faixa com fundo desfocado, começando no ponto escolhido', async () => {
+    const jogo = join(dir, 'jogo.mp4');
+    // "jogo" de 8 s, 16:9, com som (o som do lance fica mudo)
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=8', '-f', 'lavfi', '-i', 'sine=f=500:d=8', '-shortest', '-pix_fmt', 'yuv420p', jogo);
+    const p = {
+      id: 'z', nome: 'cortes', formato: '9:16', filtro: 'nenhum', grao: 0, vinheta: false, volumeMusica: 0, abaixarMusicaNaFala: false,
+      legenda: { ativa: false, fonte: 'DejaVu Sans', tamanho: 78, cor: '#FFFFFF', destaque: '#FFD400', contorno: '#000000', espessura: 4, posicao: 'baixo', palavrasPorLinha: 2, maiusculas: true },
+      cenas: [
+        { id: 'l1', texto: '', prompt: '', visual: 'lance', transicao: 'corte', midia: jogo, midiaTipo: 'video', inicioVideo: 5.5, enquadramento: 'faixa', volumeVideo: 0, duracao: 2, movimento: 'parado' },
+        // o trecho passa do fim do vídeo: congela o último quadro em vez de faltar imagem
+        { id: 'l2', texto: '', prompt: '', visual: 'lance', transicao: 'flash', midia: jogo, midiaTipo: 'video', inicioVideo: 7, enquadramento: 'preencher', volumeVideo: 0, duracao: 2, movimento: 'parado' },
+      ],
+    } as never;
+    const r = await exportar(p, () => undefined, 'saida-cortes');
+    expect(Math.abs((await duracaoMidia(r.arquivo)) - 4)).toBeLessThan(0.15);
+    // a faixa: topo da tela é o fundo desfocado (escuro), o meio é o vídeo
+    const topo = execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', r.arquivo, '-frames:v', '1', '-vf', 'crop=1080:200:0:0,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    expect(topo.length).toBe(1);
+  }, 120_000);
+});

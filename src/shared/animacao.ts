@@ -51,6 +51,8 @@ export function animacaoValida(c: Cena): boolean {
 
 /** A cena precisa ser animada (tem imagem, mas não tem clipe da imagem atual). */
 export function precisaAnimar(c: Cena): boolean {
+  // só imagens de IA ganham animação: lance já é vídeo, card e foto do jogador ficam com movimento de câmera
+  if (c.visual && c.visual !== 'ia') return false;
   return c.midiaTipo !== 'video' && !!c.midia && !animacaoValida(c);
 }
 
