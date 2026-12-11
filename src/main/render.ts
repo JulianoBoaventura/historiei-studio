@@ -108,7 +108,11 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   // clipe animado pela IA: entra no lugar da foto, com um movimento de câmera suave por cima
   const anim = !isVideo && animacaoValida(c) && c.animacao ? c.animacao : undefined;
   if (!c.midia) args.push('-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:r=${FPS}`);
-  else if (isVideo) args.push('-i', c.midia);
+  else if (isVideo) {
+    // lance: começa no ponto escolhido dentro do vídeo baixado
+    if ((c.inicioVideo ?? 0) > 0) args.push('-ss', c.inicioVideo!.toFixed(3));
+    args.push('-i', c.midia);
+  }
   else if (anim) args.push('-i', anim);
   else args.push('-loop', '1', '-framerate', String(FPS), '-i', c.midia);
   let ia = 1;
@@ -119,9 +123,14 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
   const silencio = ia;
 
+  // vídeo deitado num vídeo em pé: inteiro no meio, com o próprio vídeo desfocado atrás
+  const faixa = !!isVideo && c.enquadramento === 'faixa';
   const v: string[] = [];
   if (!c.midia) v.push(`trim=duration=${dur}`);
-  else if (isVideo) v.push(`scale=${w}:${h}:force_original_aspect_ratio=increase`, `crop=${w}:${h}`, `fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
+  else if (isVideo) {
+    if (!faixa) v.push(`scale=${w}:${h}:force_original_aspect_ratio=increase`, `crop=${w}:${h}`);
+    v.push(`fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
+  }
   else if (anim) {
     const lento = fatorLento(c.duracao, c.animacaoDur ?? 0);
     v.push(
@@ -141,7 +150,8 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   if (qEntrada > 0 && saidas.inicio) pedacos.push([saidas.inicio, 0, qEntrada]);
   pedacos.push([saidas.meio, qEntrada, nCena]);
   if (qSaida > 0 && saidas.fim) pedacos.push([saidas.fim, nCena, n]);
-  const partes = [`[0:v]${v.join(',')}${pedacos.length > 1 ? `,split=${pedacos.length}${pedacos.map((_, k) => `[s${k}]`).join('')}` : '[s0]'}`];
+  const partes: string[] = faixa ? [filtroFaixa(w, h)] : [];
+  partes.push(`${faixa ? '[base]' : '[0:v]'}${v.join(',')}${pedacos.length > 1 ? `,split=${pedacos.length}${pedacos.map((_, k) => `[s${k}]`).join('')}` : '[s0]'}`);
   pedacos.forEach(([, a, b], k) => partes.push(`[s${k}]trim=start_frame=${a}:end_frame=${b},setpts=PTS-STARTPTS[v${k}]`));
 
   const mix: string[] = [];
@@ -159,6 +169,11 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   pedacos.forEach(([arq, a, b], k) => args.push('-map', `[v${k}]`, '-frames:v', String(b - a), '-r', String(FPS), ...encoder, '-an', arq));
   args.push('-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', saidas.audio);
   return args;
+}
+
+/** Enquadramento "faixa": o vídeo inteiro no meio e uma cópia ampliada e desfocada no fundo. Termina no rótulo [base]. */
+export function filtroFaixa(w: number, h: number): string {
+  return `[0:v]split[fx_bg][fx_fg];[fx_bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=24:2,eq=brightness=-0.12[fx_b];[fx_fg]scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2[fx_f];[fx_b][fx_f]overlay=(W-w)/2:(H-h)/2[base]`;
 }
 
 /** Mistura o fim da cena anterior com o começo da próxima (transição cruzada). */

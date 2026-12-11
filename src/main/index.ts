@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'elect
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import electronUpdater from 'electron-updater';
-import type { Cena, Config, ContaZernio, MensagemChat, NomeChave, Projeto } from '../shared/types';
+import type { Cena, Config, ContaZernio, Lance, MensagemChat, NomeChave, Projeto, TipoVideo, VideoBusca } from '../shared/types';
 import * as store from './store';
 import * as ai from './ai';
 import * as media from './media';
@@ -10,6 +10,8 @@ import * as zernio from './zernio';
 import { exportar } from './render';
 import { temGpu, versaoFfmpeg } from './ffmpeg';
 import * as animacao from './animacao';
+import * as cortes from './cortes';
+import * as cards from './cards';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'midia', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }]);
 
@@ -50,17 +52,20 @@ const metodos: Record<string, Metodo> = {
   'config.salvar': (c: Partial<Config>) => store.salvarConfig(c),
   'chave.salvar': (nome: NomeChave, valor: string) => {
     store.salvarChave(nome, valor);
+    // colou a chave do Claude: ele vira a IA principal do chat (as grátis ficam de reserva)
+    if (nome === 'claude' && valor.trim()) store.salvarConfig({ provedorTexto: 'claude' });
     return store.lerConfig();
   },
   testar: async (qual: string) => {
     if (qual === 'texto') return ai.testarTexto();
-    if (qual === 'gemini' || qual === 'groq' || qual === 'extra') return ai.testarTexto(qual);
+    if (qual === 'claude' || qual === 'gemini' || qual === 'groq' || qual === 'extra') return ai.testarTexto(qual);
     if (qual === 'youtube') return `YouTube OK: ${(await ai.metricasYoutube('curiosidades', 7)).length} vídeos encontrados.`;
     if (qual === 'ia') {
       await animacao.iniciar();
       const st = await animacao.status();
       return `ComfyUI ligado e pronto na ${st.placa}. As cenas já podem ser animadas.`;
     }
+    if (qual === 'voz') return media.testarVoz();
     if (qual === 'zernio') return `Zernio OK: ${(await zernio.contas()).length} conta(s) conectada(s).`;
     if (qual === 'ffmpeg') {
       const v = await versaoFfmpeg();
@@ -77,8 +82,8 @@ const metodos: Record<string, Metodo> = {
   'projetos.apagar': (id: string) => store.apagarProjeto(id),
   // chat
   'chat.metricas': (nicho: string, dias: number, curtos: boolean) => ai.metricasYoutube(nicho, dias, curtos),
-  'chat.enviar': (historico: MensagemChat[], texto: string, metricas: []) => ai.conversar(historico, texto, metricas),
-  'chat.plano': (historico: MensagemChat[]) => ai.gerarPlano(historico),
+  'chat.enviar': (historico: MensagemChat[], texto: string, metricas: [], tipo?: TipoVideo, novoAssunto?: boolean) => ai.conversar(historico, texto, metricas, tipo, novoAssunto),
+  'chat.plano': (historico: MensagemChat[], tipo?: TipoVideo) => ai.gerarPlano(historico, tipo),
   'roteiro.reescrever': (p: Projeto, pedido: string, indice?: number) => ai.reescrever(p, pedido, indice),
   'cena.melhorarPrompt': (p: Projeto, c: Cena) => ai.melhorarPrompt(p, c),
   // cenas
@@ -111,6 +116,18 @@ const metodos: Record<string, Metodo> = {
     if (imp.tipo === 'video') return { ...imp, duracao: await import('./ffmpeg').then((f) => f.duracaoMidia(imp.arquivo)) };
     return imp;
   },
+  // vozes (ElevenLabs / VoiceStudio)
+  'vozes.listar': (qual: 'elevenlabs' | 'voicestudio') => media.listarVozes(qual),
+  'voz.testar': () => media.testarVoz(),
+  // cortes de jogador
+  'lances.buscar': (consulta: string) => cortes.buscarVideos(consulta),
+  'lances.baixar': (p: Projeto, v: VideoBusca) => cortes.baixarLance(p, v),
+  'lances.apagar': (p: Projeto, l: Lance) => cortes.apagarLance(p, l),
+  'lances.distribuir': (p: Projeto, so?: string[]) => cortes.distribuirLances(p, so),
+  'lances.trocar': (p: Projeto, cenaId: string) => cortes.trocarLance(p, cenaId),
+  // cards e thumbnail
+  'cena.card': (p: Projeto, c: Cena) => cards.gerarCard(p, c),
+  'thumbnail.gerar': (p: Projeto, texto: string, selo?: string, cor?: string, foto?: string) => cards.gerarThumbnail(p, texto, selo, cor, foto),
   // exportar
   exportar: async (p: Projeto) => {
     await animacao.liberarMemoria();
@@ -129,7 +146,7 @@ const metodos: Record<string, Metodo> = {
 };
 
 ipcMain.handle('chamar', async (_e, nome: string, args: unknown[]) => {
-  const fn = metodos[nome];
+  const fn = Object.hasOwn(metodos, nome) ? metodos[nome] : undefined;
   if (!fn) return { erro: `Função desconhecida: ${nome}` };
   try {
     return { ok: await fn(...args) };

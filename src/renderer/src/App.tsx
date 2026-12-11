@@ -63,7 +63,7 @@ export function App(): React.JSX.Element {
       setProjeto(p);
       if (!l[0]) void recarregarLista();
       const cfg = await chamar<Config>('config.ler');
-      if (!cfg.chaves.gemini && !cfg.chaves.groq && !cfg.chaves.extra) setAba('chaves');
+      if (!cfg.chaves.claude && !cfg.chaves.gemini && !cfg.chaves.groq && !cfg.chaves.extra) setAba('chaves');
     })();
     return aoAtualizar((d) => setAtualizacao(d.versao));
   }, [recarregarLista]);
@@ -74,10 +74,22 @@ export function App(): React.JSX.Element {
     atual.current = novo;
     setProjeto(novo);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void chamar('projetos.salvar', atual.current).then(() => recarregarLista()), 600);
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      void chamar('projetos.salvar', atual.current).then(() => recarregarLista());
+    }, 600);
   }, [recarregarLista]);
 
+  /** Salva já a edição pendente (antes de trocar ou apagar projeto, para não perder nem salvar no projeto errado). */
+  async function salvarPendente(): Promise<void> {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    if (atual.current) await chamar('projetos.salvar', atual.current).catch(() => undefined);
+  }
+
   async function trocar(id: string): Promise<void> {
+    await salvarPendente();
     if (id === '__novo') {
       const p = await chamar<Projeto>('projetos.criar', 'Novo vídeo');
       atual.current = p;
@@ -93,6 +105,9 @@ export function App(): React.JSX.Element {
 
   async function apagar(): Promise<void> {
     if (!projeto || !confirm(`Apagar o projeto "${projeto.nome}"? Os vídeos exportados continuam na pasta de vídeos.`)) return;
+    // descarta a gravação pendente: senão ela recriaria o projeto apagado
+    clearTimeout(timer.current);
+    timer.current = undefined;
     await chamar('projetos.apagar', projeto.id);
     const l = await chamar<Resumo[]>('projetos.listar');
     setLista(l);

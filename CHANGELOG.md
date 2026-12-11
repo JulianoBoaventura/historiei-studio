@@ -1,5 +1,18 @@
 # Novidades
 
+## 0.5.0
+- Chat para tudo: escolha o tipo do vídeo (Automático, ⚽ Cortes de futebol, 🗣️ Fofoca, 🤯 Curiosidade, 📜 História). O roteiro agora fala como um amigo contando a novidade (nada de narrador de documentário), separa o que é fato do que é rumor e diz quem deu a notícia.
+- API do Claude (paga) no chat: pesquisa na web com as fontes no fim da resposta, ideias e roteiros melhores. Escolha o modelo na aba Chaves (Opus, Sonnet ou Haiku). Se o Claude ficar sem crédito ou fora do ar, o app responde com o Gemini/Groq e avisa.
+- Botão "🆕 Novo assunto": começa outro tema na mesma conversa e a IA pesquisa de novo (antes ela continuava presa no assunto anterior). As métricas do YouTube usam o tema novo.
+- Cortes de jogador (aba ⚽ Lances na Edição): busca vídeos de melhores momentos, baixa em 720p, acha os trechos bons (2 a 6 s, sem telas pretas) e coloca nas cenas. Com o Claude, ele olha os quadros e escolhe o melhor trecho para cada cena. "🔄 Trocar lance", ajuste de onde o trecho começa e enquadramento "vídeo inteiro com fundo desfocado".
+- Cards: manchete (com a fonte e selo RUMOR/OFICIAL), números (estatísticas) e frase de impacto, com a foto do jogador desfocada no fundo.
+- Thumbnail chamativa em pé (1080x1920) e deitada (1280x720), com texto grande, selo e cor de destaque.
+- Cada cena tem um "Visual": imagem de IA, lance, foto ou card. Só as imagens de IA são animadas.
+- ElevenLabs: o erro "not found" / "plano grátis" agora é explicado em português. Botão "Carregar minhas vozes" mostra só as vozes que sua conta pode usar (🔒 nas da biblioteca, que pedem plano pago) e "Testar a voz".
+- Voz pelo VoiceStudio (no seu PC, grátis) e imagens pagas pela fal.ai (FLUX Pro) como opções.
+- Novas entonações: "Amigo contando a fofoca", "Narrador de futebol empolgado" e "Fofoqueiro de bastidor". Duração "20 a 30 s".
+- Correções: a edição não se perde mais ao trocar de projeto logo depois de mexer, e apagar um projeto não o recria.
+
 ## 0.4.0
 - Animação com IA no seu PC, obrigatória em todo vídeo: cada cena vira um clipe animado de verdade (personagens e cenário se mexendo), feito pela placa de vídeo NVIDIA com o modelo aberto LTX-Video 2B. Grátis e sem limite.
 - Instalação pelo app (aba Chaves ou botão "🎬 Instalar animação" na Edição): mostra a placa, o tamanho do download (~13,6 GB) e o espaço livre, e só começa depois do seu OK. O download continua de onde parou se a internet cair. Botão "Apagar do PC" libera o espaço.

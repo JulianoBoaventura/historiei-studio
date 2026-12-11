@@ -1,9 +1,12 @@
 // Perguntas que o chat faz antes de escrever o roteiro, e como as respostas viram ajustes do projeto.
-import type { Movimento, Pergunta, Projeto, Transicao } from './types';
+import type { Movimento, Pergunta, Projeto, TipoVideo, Transicao } from './types';
 import { PRESETS_LEGENDA } from './estilo';
 import { ESTILOS_IMAGEM, estiloPorNome } from './estilos-animacao';
 
 export const ENTONACOES: Array<{ nome: string; velocidade: number; tom: number; guia: string }> = [
+  { nome: 'Amigo contando a fofoca', velocidade: 6, tom: 0, guia: 'amigo contando a novidade para outro, informal, empolgado na medida, falando com a pessoa' },
+  { nome: 'Narrador de futebol empolgado', velocidade: 14, tom: 2, guia: 'empolgação de resenha de futebol, ritmo rápido, sobe o tom nos números e na virada' },
+  { nome: 'Fofoqueiro de bastidor (meio cochichado)', velocidade: 2, tom: -2, guia: 'tom de segredo, "olha o que eu descobri", pausas curtas antes da revelação' },
   { nome: 'Grave e misteriosa', velocidade: -10, tom: -6, guia: 'tom de mistério, frases curtas, suspense crescente' },
   { nome: 'Suspense lento, quase sussurrado', velocidade: -16, tom: -4, guia: 'muito suspense, pausas longas antes das revelações' },
   { nome: 'Documentário calmo', velocidade: -6, tom: -2, guia: 'narrador de documentário, sério e claro' },
@@ -24,13 +27,27 @@ export const RITMOS: Array<{ nome: string; padrao: Transicao; guia: string }> = 
   { nome: 'Rápido (cortes secos)', padrao: 'corte', guia: 'corte seco quase sempre, flash só na virada' },
 ];
 
-export const DURACOES = ['30 a 45 s', '60 a 75 s', '90 s a 2 min'];
-export const palavrasPorDuracao = (d: string): string => (d.startsWith('30') ? '80 a 110' : d.startsWith('90') ? '220 a 300' : '150 a 175');
+export const DURACOES = ['20 a 30 s', '30 a 45 s', '60 a 75 s', '90 s a 2 min'];
+export const palavrasPorDuracao = (d: string): string => (d.startsWith('20') ? '55 a 80' : d.startsWith('30') ? '80 a 110' : d.startsWith('90') ? '220 a 300' : '150 a 175');
+
+/** Respostas já marcadas no cartão de perguntas, conforme o tipo de vídeo. */
+export function respostasPadrao(tipo: TipoVideo = 'auto'): Record<string, string> {
+  const cortes = tipo === 'cortes';
+  return {
+    entonacao: cortes ? 'Narrador de futebol empolgado' : tipo === 'historia' ? 'Grave e misteriosa' : 'Amigo contando a fofoca',
+    voz: 'Masculina (Antonio)',
+    imagens: 'Documentário realista',
+    animacao: 'Dinâmica, variando bastante',
+    ritmo: cortes || tipo === 'fofoca' ? 'Rápido (cortes secos)' : 'Misto (corte na ação, dissolver na emoção)',
+    legenda: 'Viral amarelo',
+    duracao: cortes || tipo === 'fofoca' ? '30 a 45 s' : '60 a 75 s',
+  };
+}
 
 /** Perguntas fixas (viram ajustes do app). As da IA, sobre o tema, vêm antes delas. */
-export function perguntasFixas(p: Pick<Projeto, 'voz'>): Pergunta[] {
+export function perguntasFixas(p: Pick<Projeto, 'voz'>, tipo: TipoVideo = 'auto'): Pergunta[] {
   void p;
-  return [
+  const todas: Pergunta[] = [
     { id: 'entonacao', pergunta: 'Qual a entonação do locutor?', opcoes: ENTONACOES.map((e) => e.nome) },
     { id: 'voz', pergunta: 'Voz masculina ou feminina?', opcoes: ['Masculina (Antonio)', 'Masculina grave (Andrew)', 'Feminina (Francisca)', 'Feminina (Thalita)'] },
     { id: 'imagens', pergunta: 'Que tipo de imagem vamos usar?', opcoes: ESTILOS_IMAGEM.map((e) => e.nome) },
@@ -39,6 +56,8 @@ export function perguntasFixas(p: Pick<Projeto, 'voz'>): Pergunta[] {
     { id: 'legenda', pergunta: 'Qual estilo de legenda?', opcoes: PRESETS_LEGENDA.map((x) => x.nome) },
     { id: 'duracao', pergunta: 'Duração do vídeo?', opcoes: DURACOES },
   ];
+  // em cortes as cenas são lances de jogo e cards: estilo de imagem e movimento não fazem diferença
+  return tipo === 'cortes' ? todas.filter((q) => q.id !== 'imagens' && q.id !== 'animacao') : todas;
 }
 
 const VOZ_ID: Record<string, string> = {

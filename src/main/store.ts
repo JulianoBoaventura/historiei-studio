@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Config, NomeChave, Projeto, Resumo } from '../shared/types';
 import { estiloPorNome } from '../shared/estilos-animacao';
 import { MODELO_GROQ_PADRAO, modeloGroqAtual } from '../shared/groq';
+import { MODELO_CLAUDE_PADRAO } from '../shared/claude';
 
 const base = (): string => app.getPath('userData');
 export const pastaProjetos = (): string => join(base(), 'projetos');
@@ -26,7 +27,7 @@ function gravarJson(arquivo: string, dados: unknown): void {
 }
 
 // ---------- chaves ----------
-const NOMES: NomeChave[] = ['gemini', 'groq', 'youtube', 'pollinations', 'cloudflare', 'elevenlabs', 'zernio', 'extra'];
+const NOMES: NomeChave[] = ['claude', 'gemini', 'groq', 'youtube', 'pollinations', 'cloudflare', 'elevenlabs', 'zernio', 'extra', 'fal', 'voicestudio'];
 const arqChaves = (): string => join(base(), 'chaves.json');
 
 function lerChaves(): Record<string, string> {
@@ -59,14 +60,18 @@ export function exigirChave(nome: NomeChave, rotulo: string): string {
 // ---------- configurações ----------
 const PADRAO: Omit<Config, 'chaves'> = {
   provedorTexto: 'gemini',
+  modeloClaude: MODELO_CLAUDE_PADRAO,
   modeloGemini: 'gemini-flash-latest',
   modeloGroq: MODELO_GROQ_PADRAO,
   urlExtra: 'http://localhost:3001/v1',
   modeloExtra: 'auto',
   provedorImagem: 'pollinations',
   modeloPollinations: 'flux',
+  modeloFal: 'fal-ai/flux-pro/v1.1',
   provedorVoz: 'edge',
   vozElevenLabs: '',
+  urlVoiceStudio: 'http://127.0.0.1:3900/elevenlabs',
+  vozVoiceStudio: 'default',
   cloudflareConta: '',
   regiaoYoutube: 'BR',
   encoder: 'auto',
@@ -98,7 +103,7 @@ export function novoProjeto(nome: string, nicho = ''): Projeto {
     atualizadoEm: agora,
     formato: '9:16',
     voz: 'pt-BR-AntonioNeural',
-    velocidade: -5,
+    velocidade: 6,
     tom: 0,
     cenas: [],
     volumeMusica: 0.25,
@@ -131,6 +136,7 @@ export function novoProjeto(nome: string, nicho = ''): Projeto {
     grao: 8,
     vinheta: true,
     estiloVisual: estiloPorNome('Documentário')?.prompt ?? '',
+    tipo: 'auto',
     roteiro: '',
     skills: [],
     legendaPost: '',

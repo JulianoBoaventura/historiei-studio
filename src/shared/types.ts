@@ -38,7 +38,54 @@ export interface Cena {
   animacaoDe?: string;
   /** duração do clipe animado (s) */
   animacaoDur?: number;
+  /** de onde vem a imagem: 'ia' (gerada), 'lance' (trecho de vídeo), 'foto' (quadro de um lance ou foto importada), 'card' (arte com texto) */
+  visual?: Visual;
+  /** arte com texto (manchete, números, frase) quando visual = 'card' */
+  card?: Card;
+  /** onde o trecho começa dentro do vídeo (s), para lances */
+  inicioVideo?: number;
+  /** como um vídeo deitado entra no vídeo em pé: 'preencher' (corta as laterais) ou 'faixa' (inteiro, com fundo desfocado) */
+  enquadramento?: 'preencher' | 'faixa';
 }
+
+export type Visual = 'ia' | 'lance' | 'foto' | 'card';
+
+export interface Card {
+  tipo: 'manchete' | 'numeros' | 'frase';
+  /** manchete, nome do jogador ou a frase */
+  titulo: string;
+  /** números ("20 JOGOS") ou linhas de apoio */
+  linhas: string[];
+  /** quem deu a notícia (jornal, jornalista, site) */
+  fonte?: string;
+  /** selo no canto: RUMOR, OFICIAL, URGENTE... */
+  selo?: string;
+  /** cor principal (ex.: do time) */
+  cor?: string;
+}
+
+/** Vídeo de melhores momentos baixado para tirar os lances. */
+export interface Lance {
+  id: string;
+  titulo: string;
+  url: string;
+  arquivo: string;
+  duracao: number;
+  /** trechos bons (início e duração em s), achados pelas trocas de câmera */
+  momentos: Array<{ t: number; d: number }>;
+}
+
+/** Resultado de uma busca de vídeos para baixar os lances. */
+export interface VideoBusca {
+  id: string;
+  titulo: string;
+  canal: string;
+  duracao: number;
+  url: string;
+}
+
+/** Tipo de vídeo: muda o tom do roteiro e as perguntas do chat. */
+export type TipoVideo = 'auto' | 'cortes' | 'fofoca' | 'curiosidade' | 'historia';
 
 export interface EstiloLegenda {
   ativa: boolean;
@@ -97,6 +144,14 @@ export interface Projeto {
   legendaPost: string;
   hashtags: string[];
   chat: MensagemChat[];
+  /** tipo do vídeo escolhido no chat */
+  tipo?: TipoVideo;
+  /** jogador ou pessoa principal (cortes e fofocas) */
+  personagem?: string;
+  /** vídeos de melhores momentos baixados */
+  lances?: Lance[];
+  /** texto grande da thumbnail e as imagens geradas */
+  thumbnail?: { texto: string; selo?: string; vertical?: string; horizontal?: string };
   exportacoes: Exportacao[];
   posts: Post[];
 }
@@ -110,6 +165,10 @@ export interface MensagemChat {
   perguntas?: Pergunta[];
   /** marca a mensagem com as respostas (o chat escreve o roteiro a partir dela) */
   briefing?: boolean;
+  /** começo de um assunto novo: a IA pesquisa de novo e pergunta antes de escrever */
+  novoAssunto?: boolean;
+  /** qual IA respondeu */
+  ia?: string;
 }
 
 export interface Pergunta {
@@ -154,16 +213,23 @@ export interface ContaZernio {
 }
 
 export interface Config {
-  provedorTexto: 'gemini' | 'groq' | 'extra';
+  provedorTexto: 'claude' | 'gemini' | 'groq' | 'extra';
+  /** modelo do Claude (API paga da Anthropic) */
+  modeloClaude: string;
   modeloGemini: string;
   modeloGroq: string;
   /** IA extra compatível com OpenAI (FreeLLMAPI, OpenRouter...) */
   urlExtra: string;
   modeloExtra: string;
-  provedorImagem: 'pollinations' | 'cloudflare' | 'gemini';
+  provedorImagem: 'pollinations' | 'cloudflare' | 'gemini' | 'fal';
   modeloPollinations: string;
-  provedorVoz: 'edge' | 'elevenlabs';
+  /** modelo de imagem do fal.ai (pago) */
+  modeloFal: string;
+  provedorVoz: 'edge' | 'elevenlabs' | 'voicestudio';
   vozElevenLabs: string;
+  /** VoiceStudio no PC (compatível com a API da ElevenLabs) */
+  urlVoiceStudio: string;
+  vozVoiceStudio: string;
   cloudflareConta: string;
   regiaoYoutube: string;
   encoder: 'auto' | 'gpu' | 'cpu';
@@ -172,7 +238,7 @@ export interface Config {
   chaves: Record<NomeChave, boolean>;
 }
 
-export type NomeChave = 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio' | 'extra';
+export type NomeChave = 'claude' | 'gemini' | 'groq' | 'youtube' | 'pollinations' | 'cloudflare' | 'elevenlabs' | 'zernio' | 'extra' | 'fal' | 'voicestudio';
 
 /** Situação da animação com IA no PC (LTX-Video no ComfyUI). */
 export interface StatusAnimacao {
@@ -210,10 +276,16 @@ export interface PlanoVideo {
   titulo: string;
   roteiro: string;
   estiloVisual: string;
-  cenas: Array<{ texto: string; prompt: string; acao?: string; movimento?: Movimento; carimbo?: string; parte?: string; transicao?: Transicao }>;
+  cenas: Array<{ texto: string; prompt: string; acao?: string; movimento?: Movimento; carimbo?: string; parte?: string; transicao?: Transicao; visual?: Visual; card?: Card }>;
   skills: string[];
   legendaPost: string;
   hashtags: string[];
+  /** texto grande da thumbnail */
+  thumbnail?: string;
+  /** selo da thumbnail (RUMOR, URGENTE...) */
+  selo?: string;
+  /** jogador ou pessoa principal */
+  personagem?: string;
 }
 
 export const VOZES_PT = [

@@ -52,6 +52,28 @@ async function imagemCloudflare(conta: string, prompt: string, seed: number): Pr
   return Buffer.from(d.result.image, 'base64');
 }
 
+/** fal.ai (pago, por imagem): FLUX Pro e outros modelos, com qualidade bem maior. */
+async function imagemFal(modelo: string, prompt: string, w: number, h: number, seed: number): Promise<Buffer> {
+  const key = exigirChave('fal', 'fal.ai');
+  const r = await fetch(`https://fal.run/${modelo.replace(/^\/+/, '')}`, {
+    method: 'POST',
+    headers: { Authorization: `Key ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: prompt.slice(0, 2000), image_size: { width: w, height: h }, seed, output_format: 'jpeg', num_images: 1, enable_safety_checker: true }),
+    signal: AbortSignal.timeout(180_000),
+  });
+  const d = await r.json().catch(() => ({}));
+  const url = d.images?.[0]?.url;
+  if (!r.ok || !url) {
+    const msg = d.detail?.[0]?.msg ?? d.detail ?? d.error ?? `erro ${r.status}`;
+    throw new Error(r.status === 401 || r.status === 403 ? 'fal.ai: chave recusada ou sem saldo. Confira em fal.ai/dashboard.' : `fal.ai: ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 200)}`);
+  }
+  if (!/^(https:|data:image\/)/.test(String(url))) throw new Error('fal.ai: resposta com endereço de imagem inválido.');
+  if (String(url).startsWith('data:')) return Buffer.from(String(url).split(',')[1], 'base64');
+  const img = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!img.ok) throw new Error(`fal.ai: não consegui baixar a imagem (erro ${img.status}).`);
+  return Buffer.from(await img.arrayBuffer());
+}
+
 /** O Pollinations grátis (sem chave) aceita 1 imagem a cada 45 s por internet. */
 export const INTERVALO_POLLINATIONS_MS = 46_000;
 export class LimitePollinations extends Error {}
@@ -117,6 +139,8 @@ export async function gerarImagem(p: Projeto, c: Cena, op: { estilo?: string; se
     const conta = cfg.cloudflareConta.trim();
     if (!conta) throw new Error('Informe o ID da conta Cloudflare na aba Chaves.');
     buf = await imagemCloudflare(conta, prompt, seed);
+  } else if (cfg.provedorImagem === 'fal') {
+    buf = await imagemFal(cfg.modeloFal || 'fal-ai/flux-pro/v1.1', prompt, w, h, seed);
   } else if (cfg.provedorImagem === 'gemini') {
     const key = exigirChave('gemini', 'Google Gemini');
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent', {
@@ -185,36 +209,136 @@ async function vozEdge(p: Projeto, texto: string, arqFinal: string): Promise<Pal
   }
 }
 
-async function vozElevenLabs(texto: string, arqFinal: string): Promise<Palavra[]> {
-  const key = exigirChave('elevenlabs', 'ElevenLabs');
-  const voz = lerConfig().vozElevenLabs.trim();
-  if (!voz) throw new Error('Informe o ID da voz da ElevenLabs na aba Chaves.');
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voz}/with-timestamps?output_format=mp3_44100_128`, {
-    method: 'POST',
-    headers: { 'xi-api-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: texto, model_id: 'eleven_multilingual_v2' }),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Error(`ElevenLabs: ${d.detail?.message ?? d.detail ?? r.status}`);
-  writeFileSync(arqFinal, Buffer.from(d.audio_base64, 'base64'));
-  // monta palavras a partir dos tempos por caractere
-  const a = d.alignment ?? d.normalized_alignment;
-  const out: Palavra[] = [];
-  if (a?.characters) {
-    let atual: Palavra | null = null;
-    a.characters.forEach((ch: string, i: number) => {
-      if (/\s/.test(ch)) {
-        if (atual) out.push(atual);
-        atual = null;
-      } else if (!atual) atual = { t: ch, s: a.character_start_times_seconds[i], e: a.character_end_times_seconds[i] };
-      else {
-        atual.t += ch;
-        atual.e = a.character_end_times_seconds[i];
-      }
-    });
-    if (atual) out.push(atual);
+/** Explica em português os erros mais comuns da ElevenLabs (e do VoiceStudio, que usa a mesma API). */
+export function erroVoz(servico: string, status: number, d: any): string {
+  const det = d?.detail;
+  const msg = String(det?.message ?? (typeof det === 'string' ? det : '') ?? '').trim();
+  const cod = String(det?.status ?? det?.code ?? '');
+  if (/free_users_not_allowed|library|biblioteca|upgrade|subscription/i.test(cod + ' ' + msg))
+    return `${servico}: essa voz é da biblioteca da ElevenLabs e o plano grátis não deixa usar ela pelo app. Na aba Chaves, clique em "Carregar minhas vozes" e escolha uma voz marcada como liberada (as padrão da ElevenLabs ou as suas), ou assine um plano pago.`;
+  if (status === 404 || /voice_not_found|not found/i.test(cod + ' ' + msg))
+    return `${servico}: voz não encontrada. O ID da voz não existe na sua conta. Na aba Chaves, clique em "Carregar minhas vozes" e escolha uma da lista.`;
+  if (status === 401 || /invalid_api_key|unauthorized/i.test(cod)) return `${servico}: a chave foi recusada. Copie de novo a chave (API key) e cole na aba Chaves.`;
+  if (/quota|credits|character_limit/i.test(cod + ' ' + msg)) return `${servico}: os créditos do mês acabaram. Use a voz grátis (Edge) ou espere renovar.`;
+  return `${servico}: ${msg || `erro ${status}`}`;
+}
+
+type VozServico = { nome: string; base: string; chave?: string; voz: string };
+
+function servicoVoz(): VozServico {
+  const cfg = lerConfig();
+  if (cfg.provedorVoz === 'voicestudio') {
+    const base = (cfg.urlVoiceStudio || 'http://127.0.0.1:3900/elevenlabs').trim().replace(/\/+$/, '');
+    return { nome: 'VoiceStudio', base, chave: chave('voicestudio'), voz: cfg.vozVoiceStudio.trim() || 'default' };
   }
+  const voz = cfg.vozElevenLabs.trim();
+  if (!voz) throw new Error('Escolha a voz da ElevenLabs na aba Chaves (botão "Carregar minhas vozes").');
+  return { nome: 'ElevenLabs', base: 'https://api.elevenlabs.io', chave: exigirChave('elevenlabs', 'ElevenLabs'), voz };
+}
+
+/** Voz pela API da ElevenLabs (ou compatível, como o VoiceStudio no PC), com o tempo de cada letra para a legenda. */
+async function vozCompativelEleven(s: VozServico, texto: string, arqFinal: string): Promise<Palavra[]> {
+  let r: Response;
+  try {
+    r = await fetch(`${s.base}/v1/text-to-speech/${encodeURIComponent(s.voz)}/with-timestamps?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { ...(s.chave ? { 'xi-api-key': s.chave } : {}), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: texto, model_id: 'eleven_multilingual_v2' }),
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch {
+    throw new Error(s.nome === 'VoiceStudio' ? `VoiceStudio não respondeu em ${s.base}. Ele está aberto?` : `${s.nome}: sem conexão. Confira a internet.`);
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(erroVoz(s.nome, r.status, d));
+  if (!d.audio_base64) throw new Error(`${s.nome}: a resposta veio sem áudio.`);
+  writeFileSync(arqFinal, Buffer.from(d.audio_base64, 'base64'));
+  return palavrasDosCaracteres(d.alignment ?? d.normalized_alignment);
+}
+
+/** Junta os tempos por caractere (ElevenLabs) em palavras. */
+export function palavrasDosCaracteres(a: { characters?: string[]; character_start_times_seconds?: number[]; character_end_times_seconds?: number[] } | undefined): Palavra[] {
+  const out: Palavra[] = [];
+  if (!a?.characters || !a.character_start_times_seconds || !a.character_end_times_seconds) return out;
+  const ini = a.character_start_times_seconds;
+  const fim = a.character_end_times_seconds;
+  let atual: Palavra | null = null;
+  a.characters.forEach((ch, i) => {
+    if (/\s/.test(ch)) {
+      if (atual) out.push(atual);
+      atual = null;
+    } else if (!atual) atual = { t: ch, s: ini[i], e: fim[i] };
+    else {
+      atual.t += ch;
+      atual.e = fim[i];
+    }
+  });
+  if (atual) out.push(atual);
   return out;
+}
+
+export interface VozDisponivel {
+  id: string;
+  nome: string;
+  tipo: string;
+  /** dá para usar pela API no plano grátis da ElevenLabs */
+  liberada: boolean;
+  descricao?: string;
+}
+
+/** Vozes da conta: as padrão e as suas ficam liberadas; as da biblioteca precisam de plano pago. */
+export async function listarVozes(qual: 'elevenlabs' | 'voicestudio'): Promise<VozDisponivel[]> {
+  const cfg = lerConfig();
+  const eleven = qual === 'elevenlabs';
+  const base = eleven ? 'https://api.elevenlabs.io' : (cfg.urlVoiceStudio || 'http://127.0.0.1:3900/elevenlabs').trim().replace(/\/+$/, '');
+  const key = eleven ? exigirChave('elevenlabs', 'ElevenLabs') : chave('voicestudio');
+  let r: Response;
+  try {
+    r = await fetch(`${base}/v1/voices`, { headers: key ? { 'xi-api-key': key } : {}, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    throw new Error(eleven ? 'ElevenLabs: sem conexão.' : `VoiceStudio não respondeu em ${base}. Ele está aberto?`);
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(erroVoz(eleven ? 'ElevenLabs' : 'VoiceStudio', r.status, d));
+  const pago = eleven ? await planoPagoEleven(key!) : true;
+  return (d.voices ?? [])
+    .map((v: { voice_id: string; name?: string; category?: string; labels?: Record<string, string> }): VozDisponivel => {
+      const tipo = v.category ?? '';
+      return {
+        id: v.voice_id,
+        nome: v.name ?? v.voice_id,
+        tipo,
+        liberada: !eleven || pago || ['premade', 'cloned', 'generated'].includes(tipo),
+        descricao: Object.values(v.labels ?? {}).slice(0, 3).join(', ') || undefined,
+      };
+    })
+    .sort((a: VozDisponivel, b: VozDisponivel) => Number(b.liberada) - Number(a.liberada) || a.nome.localeCompare(b.nome));
+}
+
+async function planoPagoEleven(key: string): Promise<boolean> {
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return false;
+    const d = await r.json();
+    return !!d.tier && d.tier !== 'free';
+  } catch {
+    return false;
+  }
+}
+
+/** Gera uma frase curta para testar a voz escolhida. */
+export async function testarVoz(): Promise<string> {
+  const cfg = lerConfig();
+  if (cfg.provedorVoz !== 'elevenlabs' && cfg.provedorVoz !== 'voicestudio') return 'A voz grátis (Edge) não precisa de teste.';
+  const s = servicoVoz();
+  const tmp = mkdtempSync(join(tmpdir(), 'hs-tv-'));
+  try {
+    const arq = join(tmp, 'teste.mp3');
+    await vozCompativelEleven(s, 'Olha só, a voz tá funcionando.', arq);
+    return `${s.nome} OK: a voz "${s.voz}" falou.`;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** Segundos de silêncio no começo (ou no fim) de um áudio, pelo silencedetect do FFmpeg. */
@@ -242,7 +366,8 @@ export async function gerarVoz(p: Projeto, c: Cena): Promise<Pick<Cena, 'audio' 
   if (!partes.some((x) => x.texto)) throw new Error('A cena não tem fala.');
   const chaves = palavrasChave(c.texto);
   const tmp = mkdtempSync(join(tmpdir(), 'hs-voz-'));
-  const eleven = lerConfig().provedorVoz === 'elevenlabs';
+  const pv = lerConfig().provedorVoz;
+  const servico = pv === 'elevenlabs' || pv === 'voicestudio' ? servicoVoz() : null;
   try {
     const trechos: Trecho[] = [];
     for (const [i, parte] of partes.entries()) {
@@ -251,7 +376,7 @@ export async function gerarVoz(p: Projeto, c: Cena): Promise<Pick<Cena, 'audio' 
         continue;
       }
       const arq = join(tmp, `parte${i}.mp3`);
-      const palavras = eleven ? await vozElevenLabs(parte.texto, arq) : await vozEdge(p, parte.texto, arq);
+      const palavras = servico ? await vozCompativelEleven(servico, parte.texto, arq) : await vozEdge(p, parte.texto, arq);
       const dur = await duracaoMidia(arq);
       let ini = 0;
       let fim = dur;
