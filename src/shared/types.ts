@@ -119,6 +119,8 @@ export interface Projeto {
   criadoEm: string;
   atualizadoEm: string;
   formato: Formato;
+  /** esconde o carimbo de data/local de todas as cenas (prévia e vídeo final) */
+  semCarimbo?: boolean;
   voz: string; // ex.: pt-BR-AntonioNeural
   velocidade: number; // -50..+50 (%)
   tom: number; // -20..+20 (Hz)

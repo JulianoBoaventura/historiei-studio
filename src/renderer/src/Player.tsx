@@ -98,6 +98,7 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   const audio = useRef<HTMLAudioElement>(null);
   const musica = useRef<HTMLAudioElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const fundo = useRef<HTMLVideoElement>(null);
   const [tam, setTam] = useState({ w: 300, h: 500 });
   const [w, h] = DIMENSOES[projeto.formato];
   const { i, local } = cenaNoTempo(projeto.cenas, tempo);
@@ -179,7 +180,7 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   const dTrans = c ? duracaoTransicao(projeto, projeto.cenas, i) : 0;
   const ant = dTrans > 0 && local < dTrans ? projeto.cenas[i - 1] : null;
   const efeito = ant ? efeitoTransicao(c.transicao, local / dTrans) : null;
-  const carimbo = c?.carimbo?.trim().toUpperCase() ?? '';
+  const carimbo = projeto.semCarimbo ? '' : (c?.carimbo?.trim().toUpperCase() ?? '');
   const passo = carimbo ? Math.min(0.05, (c.duracao * 0.4) / carimbo.length) : 1;
   const letras = carimbo ? Math.max(0, Math.min(carimbo.length, Math.floor((local - 0.15) / passo) + 1)) : 0;
   const px = (v: number): number => v * (h / 1920) * escala;
@@ -193,7 +194,25 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
     <div style={{ position: 'absolute', inset: 0, filter: FILTRO_CSS[projeto.filtro], ...estilo }}>
       {cena.midia && cena.midiaTipo === 'video' ? (
         comRef ? (
-          <video ref={video} src={urlMidia(cena.midia)} muted={!cena.volumeVideo} playsInline style={cena.enquadramento === 'faixa' ? { objectFit: 'contain', background: '#111' } : undefined} />
+          <>
+            {/* faixa: o mesmo vídeo desfocado atrás, como no vídeo exportado */}
+            {cena.enquadramento === 'faixa' && <video ref={fundo} src={urlMidia(cena.midia)} muted playsInline style={{ filter: 'blur(18px) brightness(0.85)', transform: 'scale(1.15)' }} />}
+            <video
+              ref={video}
+              src={urlMidia(cena.midia)}
+              muted={!cena.volumeVideo}
+              playsInline
+              onLoadedMetadata={(e) => (e.currentTarget.currentTime = (cena.inicioVideo ?? 0) + (cena.id === c?.id ? local : 0))}
+              onPlay={() => void fundo.current?.play().catch(() => undefined)}
+              onPause={() => fundo.current?.pause()}
+              onSeeked={(e) => fundo.current && (fundo.current.currentTime = e.currentTarget.currentTime)}
+              onTimeUpdate={(e) => {
+                const f = fundo.current;
+                if (f && Math.abs(f.currentTime - e.currentTarget.currentTime) > 0.3) f.currentTime = e.currentTarget.currentTime;
+              }}
+              style={cena.enquadramento === 'faixa' ? { objectFit: 'contain', background: 'transparent' } : undefined}
+            />
+          </>
         ) : (
           <div style={{ position: 'absolute', inset: 0, background: '#000' }} />
         )

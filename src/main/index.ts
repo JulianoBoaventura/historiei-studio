@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
-import { join, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import electronUpdater from 'electron-updater';
 import type { Cena, Config, ContaZernio, Lance, MensagemChat, NomeChave, Projeto, TipoVideo, VideoBusca } from '../shared/types';
 import * as store from './store';
@@ -39,6 +40,38 @@ function criarJanela(): void {
 }
 
 /** Só serve arquivos de dentro das pastas do app (projetos e vídeos exportados). */
+const TIPOS_MIDIA: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+
+/**
+ * Serve um arquivo local com suporte a "Range" (pedaços do arquivo).
+ * Sem isso o player não consegue pular para o meio de um vídeo longo (os lances baixados),
+ * e a prévia fica preta ou presa no mesmo quadro.
+ */
+function responderMidia(caminho: string, range: string | null): Response {
+  let tam: number;
+  try {
+    tam = statSync(caminho).size;
+  } catch {
+    return new Response('não achei', { status: 404 });
+  }
+  const tipo = TIPOS_MIDIA[extname(caminho).toLowerCase()] ?? 'application/octet-stream';
+  const m = range ? /bytes=(\d*)-(\d*)/.exec(range) : null;
+  if (!m || (!m[1] && !m[2])) {
+    const corpo = Readable.toWeb(createReadStream(caminho)) as ReadableStream;
+    return new Response(corpo, { status: 200, headers: { 'Content-Type': tipo, 'Content-Length': String(tam), 'Accept-Ranges': 'bytes' } });
+  }
+  let ini = m[1] ? Number(m[1]) : Math.max(0, tam - Number(m[2]));
+  let fim = m[1] && m[2] ? Number(m[2]) : tam - 1;
+  fim = Math.min(fim, tam - 1);
+  if (ini > fim || ini >= tam) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${tam}` } });
+  ini = Math.max(0, ini);
+  const corpo = Readable.toWeb(createReadStream(caminho, { start: ini, end: fim })) as ReadableStream;
+  return new Response(corpo, {
+    status: 206,
+    headers: { 'Content-Type': tipo, 'Content-Length': String(fim - ini + 1), 'Content-Range': `bytes ${ini}-${fim}/${tam}`, 'Accept-Ranges': 'bytes' },
+  });
+}
+
 function permitido(caminho: string): boolean {
   const alvo = resolve(caminho);
   return [app.getPath('userData'), store.lerConfig().pastaSaida].some((base) => alvo.startsWith(resolve(base) + sep));
@@ -170,7 +203,7 @@ app.whenReady().then(() => {
   protocol.handle('midia', (req) => {
     const caminho = decodeURIComponent(new URL(req.url).pathname.replace(/^\//, ''));
     if (!permitido(caminho)) return new Response('proibido', { status: 403 });
-    return net.fetch(pathToFileURL(caminho).toString(), { headers: req.headers });
+    return responderMidia(caminho, req.headers.get('range'));
   });
   criarJanela();
   iniciarAtualizador();
