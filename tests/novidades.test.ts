@@ -132,7 +132,7 @@ describe('cortes de jogador', () => {
     expect(args.slice(0, 4)).toEqual(['-ss', '42.500', '-i', 'C:/v.mp4']);
     const fc = args[args.indexOf('-filter_complex') + 1];
     expect(fc).toContain('boxblur');
-    expect(fc).toContain('[base]fps=30');
+    expect(fc).toContain('[base]setpts=1.0000*(PTS-STARTPTS),fps=30');
     expect(fc).not.toContain('[0:a]');
     const cheio = argsCena(p, { ...c, enquadramento: 'preencher', inicioVideo: 0 }, { meio: 'm.mp4', audio: 'a.wav' }, []);
     expect(cheio[0]).toBe('-i');

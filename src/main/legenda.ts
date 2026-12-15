@@ -1,6 +1,6 @@
 // Gera o arquivo .ASS com legenda palavra por palavra e carimbos de data/local.
 import type { Cena, EstiloLegenda, Palavra } from '../shared/types';
-import { estiloLegenda, type EstiloCompleto } from '../shared/estilo';
+import { comPontuacao, estiloLegenda, type EstiloCompleto } from '../shared/estilo';
 
 /** #RRGGBB -> &H00BBGGRR (formato de cor do ASS) */
 export function corAss(hex: string, alfa = '00'): string {
@@ -65,7 +65,7 @@ export function textoGrupo(grupo: Palavra[], ativa: number, est: EstiloCompleto,
     .join(' ');
 }
 
-export function gerarAss(cenas: Array<Pick<Cena, 'palavras' | 'carimbo' | 'duracao'>>, estBruto: EstiloLegenda, w: number, h: number): string {
+export function gerarAss(cenas: Array<Pick<Cena, 'palavras' | 'carimbo' | 'duracao'> & { texto?: string }>, estBruto: EstiloLegenda, w: number, h: number): string {
   const est = estiloLegenda(estBruto);
   const escala = h / 1920;
   const tam = Math.round(est.tamanho * escala * (w > h ? 1.3 : 1));
@@ -99,8 +99,9 @@ export function gerarAss(cenas: Array<Pick<Cena, 'palavras' | 'carimbo' | 'durac
   let inicio = 0;
   for (const c of cenas) {
     const fimCena = inicio + c.duracao;
-    if (est.ativa && c.palavras?.length) {
-      for (const g of gruposLegenda(c.palavras, est.palavrasPorLinha, c.duracao)) {
+    const palavras = comPontuacao(c.texto, c.palavras);
+    if (est.ativa && palavras?.length) {
+      for (const g of gruposLegenda(palavras, est.palavrasPorLinha, c.duracao)) {
         g.palavras.forEach((p, i) => {
           const ini = p.s + inicio;
           const fim = (i + 1 < g.palavras.length ? g.palavras[i + 1].s : g.fim) + inicio;

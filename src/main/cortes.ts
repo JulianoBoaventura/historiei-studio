@@ -230,13 +230,14 @@ export async function distribuirLances(p: Projeto, so?: string[]): Promise<Cena[
     const m = l.momentos[q.momento];
     if (c.visual === 'foto') {
       const arq = await quadro(l.arquivo, m.t + m.d / 2, join(midia, `foto-${c.id}-${Date.now().toString(36)}.jpg`));
-      cenas[i] = { ...c, midia: arq, midiaTipo: 'imagem', inicioVideo: undefined, animacao: undefined, animacaoDe: undefined };
+      cenas[i] = { ...c, midia: arq, midiaTipo: 'imagem', inicioVideo: undefined, fimVideo: undefined, animacao: undefined, animacaoDe: undefined };
     } else {
       cenas[i] = {
         ...c,
         midia: l.arquivo,
         midiaTipo: 'video',
         inicioVideo: Math.round(m.t * 100) / 100,
+        fimVideo: undefined,
         volumeVideo: 0,
         enquadramento: enquadramentoPadrao(p, c),
         movimento: 'parado',

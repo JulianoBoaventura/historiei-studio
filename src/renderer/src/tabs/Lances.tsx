@@ -42,7 +42,7 @@ export function PainelLances({ aoDistribuir }: { aoDistribuir: (cenas: Cena[], i
     mudar((x) => ({
       ...x,
       lances: (x.lances ?? []).filter((y) => y.id !== l.id),
-      cenas: x.cenas.map((c) => (c.midia === l.arquivo ? { ...c, midia: undefined, midiaTipo: undefined, inicioVideo: undefined } : c)),
+      cenas: x.cenas.map((c) => (c.midia === l.arquivo ? { ...c, midia: undefined, midiaTipo: undefined, inicioVideo: undefined, fimVideo: undefined } : c)),
     }));
   }
 
