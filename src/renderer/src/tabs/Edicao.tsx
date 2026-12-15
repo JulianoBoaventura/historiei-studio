@@ -8,6 +8,7 @@ import { Player, cenaNoTempo, inicios } from '../Player';
 import { PRESETS_LEGENDA, estiloLegenda, limparFala, partesDaFala } from '../../../shared/estilo';
 import { ESTILOS_IMAGEM, estiloDoTexto, type EstiloImagem } from '../../../shared/estilos-animacao';
 import { animacaoValida, precisaAnimar } from '../../../shared/animacao';
+import { trechoVideo } from '../../../shared/trecho';
 import { pedirInstalacao, useIa } from '../ia';
 import { PainelLances } from './Lances';
 import { EditorLance, cenaDeLance } from './EditorLance';
@@ -64,6 +65,7 @@ const camposDeMidia = (c: Cena): Partial<Cena> => ({
   midia: c.midia,
   midiaTipo: c.midiaTipo,
   inicioVideo: c.inicioVideo,
+  fimVideo: c.fimVideo,
   volumeVideo: c.volumeVideo,
   enquadramento: c.enquadramento,
   movimento: c.movimento,
@@ -151,6 +153,7 @@ export function Edicao(): React.JSX.Element {
       midia: undefined,
       midiaTipo: undefined,
       inicioVideo: undefined,
+      fimVideo: undefined,
       animacao: undefined,
       animacaoDe: undefined,
       ...(v === 'card' && !c.card ? { card: { tipo: 'frase', titulo: limparFala(c.texto).split(/[.!?]/)[0].slice(0, 80), linhas: [] } } : {}),
@@ -411,7 +414,7 @@ export function Edicao(): React.JSX.Element {
   async function importar(c: Cena): Promise<void> {
     const r = await tentar(() => chamar<{ arquivo: string; tipo: string; duracao?: number } | null>('importar', p, 'midia'));
     if (!r) return;
-    mudarCena(c.id, { midia: r.arquivo, midiaTipo: r.tipo === 'video' ? 'video' : 'imagem', ...(r.duracao && !c.audio ? { duracao: Math.round(r.duracao * 10) / 10 } : {}) });
+    mudarCena(c.id, { midia: r.arquivo, midiaTipo: r.tipo === 'video' ? 'video' : 'imagem', inicioVideo: undefined, fimVideo: undefined, ...(r.duracao && !c.audio ? { duracao: Math.round(r.duracao * 10) / 10 } : {}) });
   }
 
   async function importarMusica(): Promise<void> {
@@ -713,33 +716,33 @@ export function Edicao(): React.JSX.Element {
                         📁 Importar foto/vídeo
                       </button>
                     </div>
-                    {sel.visual === 'lance' && (sel.midiaTipo === 'video' || !!(p.lances ?? []).length) && (
+                    {sel.visual === 'lance' && sel.midiaTipo !== 'video' && !!(p.lances ?? []).length && (
                       <button className="btn prim" style={{ marginBottom: 12, width: '100%' }} onClick={() => setEditarLance(sel.id)}>
-                        ✂️ Editar lance (vídeo inteiro)
+                        ✂️ Escolher lance (vídeo inteiro)
                       </button>
                     )}
-                    {sel.midiaTipo === 'video' && sel.visual === 'lance' && (
-                      <>
-                        <label className="campo">
-                          <span>Começa em {(sel.inicioVideo ?? 0).toFixed(1)} s do vídeo</span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={Math.max(1, ((p.lances ?? []).find((l) => l.arquivo === sel.midia)?.duracao ?? 600) - sel.duracao)}
-                            step={0.1}
-                            value={sel.inicioVideo ?? 0}
-                            onChange={(e) => mudarCena(sel.id, { inicioVideo: Number(e.target.value) })}
-                          />
-                        </label>
-                        <label className="campo">
-                          <span>Enquadramento</span>
-                          <select value={sel.enquadramento ?? 'preencher'} onChange={(e) => mudarCena(sel.id, { enquadramento: e.target.value as Cena['enquadramento'] })}>
-                            <option value="faixa">Vídeo inteiro com fundo desfocado (o desfoque aparece no vídeo exportado)</option>
-                            <option value="preencher">Preencher a tela (corta as laterais)</option>
-                          </select>
-                        </label>
-                      </>
-                    )}
+                  </>
+                )}
+                {sel.midiaTipo === 'video' && (
+                  <>
+                    {/* qualquer vídeo da cena (lance baixado ou importado): escolher o pedaço que entra, quadro a quadro */}
+                    <button className="btn prim" style={{ marginBottom: 6, width: '100%' }} onClick={() => setEditarLance(sel.id)}>
+                      ✂️ Escolher o trecho do vídeo (quadro a quadro)
+                    </button>
+                    <div className="dica" style={{ marginBottom: 12 }}>
+                      {(() => {
+                        const t = trechoVideo(sel);
+                        const fim = t.fim ?? t.inicio + sel.duracao;
+                        return `Entra do ${t.inicio.toFixed(2)} s ao ${fim.toFixed(2)} s do vídeo${t.lento > 1.001 ? ` (câmera lenta ${(1 / t.lento).toFixed(2).replace('.', ',')}×)` : ''}.`;
+                      })()}
+                    </div>
+                    <label className="campo">
+                      <span>Enquadramento</span>
+                      <select value={sel.enquadramento ?? 'preencher'} onChange={(e) => mudarCena(sel.id, { enquadramento: e.target.value as Cena['enquadramento'] })}>
+                        <option value="faixa">Vídeo inteiro com fundo desfocado (o desfoque aparece no vídeo exportado)</option>
+                        <option value="preencher">Preencher a tela (corta as laterais)</option>
+                      </select>
+                    </label>
                   </>
                 )}
                 {sel.visual === 'card' && <EditorCard c={sel} ocupado={!!ocupadas[sel.id]} aoMudar={(card) => mudarCena(sel.id, { card })} aoGerar={() => void gerarCard(sel)} />}

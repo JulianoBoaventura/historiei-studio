@@ -44,6 +44,8 @@ export interface Cena {
   card?: Card;
   /** onde o trecho começa dentro do vídeo (s), para lances */
   inicioVideo?: number;
+  /** onde o trecho termina dentro do vídeo (s); sem valor = vai até a cena acabar */
+  fimVideo?: number;
   /** como um vídeo deitado entra no vídeo em pé: 'preencher' (corta as laterais) ou 'faixa' (inteiro, com fundo desfocado) */
   enquadramento?: 'preencher' | 'faixa';
 }

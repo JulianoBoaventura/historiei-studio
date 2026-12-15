@@ -1,5 +1,10 @@
 # Novidades
 
+## 0.6.0
+- Exportação: a fala não some mais nas partes com vídeo. O vídeo exportado tinha um buraco de uns 3 s no áudio dentro do primeiro vídeo inserido. Agora o áudio de cada cena sai com o tamanho exato e o tempo é refeito em todas as emendas, então não sobra buraco.
+- Legenda: os pontos de interrogação (e ! , .) aparecem na prévia e no vídeo exportado. A voz devolvia as palavras sem pontuação; agora cada palavra pega a forma escrita no texto da cena. Vale também para projetos antigos, sem refazer a voz.
+- Novo "✂️ Escolher o trecho do vídeo (quadro a quadro)" em qualquer cena com vídeo (lance baixado ou vídeo importado): tira de miniaturas do vídeo inteiro, tira quadro a quadro em volta da agulha, "📍 Começar aqui" e "🏁 Terminar aqui" (teclas I e O; setas ← → andam um quadro, Shift + seta um segundo). Se o trecho for mais curto que a fala, ele toca em câmera lenta (até 0,5×); se for mais longo, é cortado no fim da fala. Sem narração, a cena fica com o tempo exato do trecho.
+
 ## 0.5.1
 - Lances: a prévia não fica mais preta e o "🔄 Trocar lance" troca de verdade. O player não conseguia pular para o meio do vídeo baixado; agora consegue.
 - Novo "✂️ Editar lance": abre o vídeo baixado inteiro numa janela grande, com a faixa laranja do trecho que entra na cena. Dá para tocar, voltar e avançar (5 s, 1 s ou quadro a quadro), clicar nas trocas de câmera achadas, "📍 Começar o trecho aqui", "🏁 Terminar aqui" (muda a duração da cena), "👁 Ver só o trecho", escolher outro vídeo baixado, enquadramento e som original, e ir para a cena anterior ou a próxima sem fechar. Duplo clique na miniatura da cena também abre.

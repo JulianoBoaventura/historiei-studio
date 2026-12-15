@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Cena, Exportacao, Filtro, Movimento, Projeto } from '../shared/types';
 import { XFADE, duracaoTransicao } from '../shared/estilo';
 import { animacaoValida, fatorLento } from '../shared/animacao';
+import { trechoVideo } from '../shared/trecho';
 import { DIMENSOES } from '../shared/types';
 import { executar, temGpu } from './ffmpeg';
 import { gerarAss } from './legenda';
@@ -105,12 +106,15 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   const dur = n / FPS;
   const args: string[] = [];
   const isVideo = c.midiaTipo === 'video' && c.midia;
+  const trecho = isVideo ? trechoVideo(c) : undefined;
   // clipe animado pela IA: entra no lugar da foto, com um movimento de câmera suave por cima
   const anim = !isVideo && animacaoValida(c) && c.animacao ? c.animacao : undefined;
   if (!c.midia) args.push('-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:r=${FPS}`);
   else if (isVideo) {
     // lance: começa no ponto escolhido dentro do vídeo baixado
-    if ((c.inicioVideo ?? 0) > 0) args.push('-ss', c.inicioVideo!.toFixed(3));
+    // vídeo: só o trecho escolhido (do início ao fim marcados no editor)
+    if (trecho!.inicio > 0) args.push('-ss', trecho!.inicio.toFixed(3));
+    if (trecho!.fim !== undefined) args.push('-t', (trecho!.fim - trecho!.inicio).toFixed(3));
     args.push('-i', c.midia);
   }
   else if (anim) args.push('-i', anim);
@@ -129,7 +133,8 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   if (!c.midia) v.push(`trim=duration=${dur}`);
   else if (isVideo) {
     if (!faixa) v.push(`scale=${w}:${h}:force_original_aspect_ratio=increase`, `crop=${w}:${h}`);
-    v.push(`fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
+    // trecho mais curto que a fala: câmera lenta (até 2×) e depois o último quadro parado
+    v.push(`setpts=${trecho!.lento.toFixed(4)}*(PTS-STARTPTS)`, `fps=${FPS}`, `tpad=stop_mode=clone:stop_duration=${dur}`, `trim=duration=${dur}`, 'setpts=PTS-STARTPTS');
   }
   else if (anim) {
     const lento = fatorLento(c.duracao, c.animacaoDur ?? 0);
@@ -155,16 +160,22 @@ export function argsCena(p: Projeto, c: Cena, saidas: SaidasCena, encoder: strin
   pedacos.forEach(([, a, b], k) => partes.push(`[s${k}]trim=start_frame=${a}:end_frame=${b},setpts=PTS-STARTPTS[v${k}]`));
 
   const mix: string[] = [];
+  // async=1 preenche com silêncio qualquer buraco no tempo do áudio (assim nenhuma fala some na emenda)
+  const ajustar = 'aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo';
   if (c.audio) {
-    partes.push(`[1:a]aresample=48000,aformat=channel_layouts=stereo[narr]`);
+    partes.push(`[1:a]${ajustar}[narr]`);
     mix.push('[narr]');
   }
   if (isVideo && (c.volumeVideo ?? 0) > 0) {
-    partes.push(`[0:a]volume=${c.volumeVideo},aresample=48000,aformat=channel_layouts=stereo[orig]`);
+    const tempo = trecho && trecho.lento > 1 ? `atempo=${(1 / trecho.lento).toFixed(4)},` : '';
+    partes.push(`[0:a]${tempo}volume=${c.volumeVideo},${ajustar}[orig]`);
     mix.push('[orig]');
   }
-  mix.push(`[${silencio}:a]`);
-  partes.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=longest,apad,atrim=0:${durAudio},asetpts=PTS-STARTPTS[a]`);
+  partes.push(`[${silencio}:a]${ajustar}[sil]`);
+  mix.push('[sil]');
+  // duração exata em amostras: a soma das cenas bate com o vídeo, sem sobra nem falta
+  const amostras = Math.round(durAudio * 48000);
+  partes.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=longest,asetpts=N/SR/TB,apad,atrim=end_sample=${amostras},asetpts=N/SR/TB[a]`);
   args.push('-filter_complex', partes.join(';'));
   pedacos.forEach(([arq, a, b], k) => args.push('-map', `[v${k}]`, '-frames:v', String(b - a), '-r', String(FPS), ...encoder, '-an', arq));
   args.push('-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', saidas.audio);
@@ -255,18 +266,19 @@ export async function exportar(p: Projeto, aoProgresso: (etapa: string, atual: n
   const saida = join(saidaDir, `${nome}.mp4`);
 
   const args = ['-f', 'concat', '-safe', '0', '-i', 'video.txt', '-f', 'concat', '-safe', '0', '-i', 'voz.txt'];
-  let filtroAudio = '[1:a]anull[voz]';
+  // tempos refeitos pela contagem de amostras/quadros: o FFmpeg não vê buracos nas emendas das cenas
+  let filtroAudio = '[1:a]asetpts=N/SR/TB[voz]';
   if (p.musica) {
     args.push('-stream_loop', '-1', '-i', p.musica);
-    const m = `[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=${p.volumeMusica}[m]`;
+    const m = `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,volume=${p.volumeMusica}[m]`;
     filtroAudio = p.abaixarMusicaNaFala
-      ? `[1:a]asplit[voz0][chave];${m};[m][chave]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=500[md];[voz0][md]amix=inputs=2:normalize=0:duration=first[voz]`
-      : `${m};[1:a][m]amix=inputs=2:normalize=0:duration=first[voz]`;
+      ? `[1:a]asetpts=N/SR/TB,asplit[voz0][chave];${m};[m][chave]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=500[md];[voz0][md]amix=inputs=2:normalize=0:duration=first[voz]`
+      : `${m};[1:a]asetpts=N/SR/TB[voz1];[voz1][m]amix=inputs=2:normalize=0:duration=first[voz]`;
   }
   const encFinal = await escolherEncoder(true);
   args.push(
     '-filter_complex',
-    `[0:v]ass=legenda.ass[v];${filtroAudio};[voz]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`,
+    `[0:v]setpts=N/(${FPS}*TB),ass=legenda.ass[v];${filtroAudio};[voz]asetpts=N/SR/TB,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB[a]`,
     '-map',
     '[v]',
     '-map',

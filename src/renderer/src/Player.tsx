@@ -3,9 +3,10 @@ import type React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Cena, Filtro, Palavra, Projeto } from '../../shared/types';
 import { DIMENSOES } from '../../shared/types';
-import { duracaoTransicao, estiloLegenda } from '../../shared/estilo';
+import { comPontuacao, duracaoTransicao, estiloLegenda } from '../../shared/estilo';
 import { urlMidia } from './api';
 import { animacaoValida, fatorLento } from '../../shared/animacao';
+import { trechoVideo } from '../../shared/trecho';
 
 export function inicios(cenas: Cena[]): number[] {
   const out: number[] = [];
@@ -104,7 +105,12 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   const { i, local } = cenaNoTempo(projeto.cenas, tempo);
   const c = projeto.cenas[i];
   // lance: o trecho começa no meio do vídeo baixado
-  const inicioV = c && c.midiaTipo === 'video' ? (c.inicioVideo ?? 0) : 0;
+  const trecho = c && c.midiaTipo === 'video' ? trechoVideo(c) : { inicio: 0, fim: undefined, lento: 1 };
+  const inicioV = trecho.inicio;
+  // fator de lentidão: clipe animado pela IA ou trecho de vídeo mais curto que a fala
+  const lentoDe = (x: Cena | undefined): number => (!x ? 1 : animacaoValida(x) ? fatorLento(x.duracao, x.animacaoDur ?? 0) : x.midiaTipo === 'video' ? trechoVideo(x).lento : 1);
+  /** posição no arquivo de vídeo para o tempo t da cena (para no fim do trecho) */
+  const posVideo = (t: number, dur: number): number => Math.min(inicioV + t / lentoDe(c), trecho.fim ?? 1e9, (dur || 1e9) - 0.05);
 
   useLayoutEffect(() => {
     const el = caixa.current?.parentElement;
@@ -138,19 +144,18 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
   useEffect(() => {
     if (tocando) return;
     if (audio.current) audio.current.dataset.src = '';
-    const lento = c && animacaoValida(c) ? fatorLento(c.duracao, c.animacaoDur ?? 0) : 1;
-    if (video.current) video.current.currentTime = Math.min(inicioV + local / lento, (video.current.duration || 1e9) - 0.05);
-  }, [tempo, tocando, local, inicioV]);
+    if (video.current) video.current.currentTime = posVideo(local, video.current.duration);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tempo, tocando, local, inicioV, trecho.fim, trecho.lento]);
 
   useEffect(() => {
     const v = video.current;
     if (!v) return;
     const anim = c && animacaoValida(c);
-    const lento = anim ? fatorLento(c.duracao, c.animacaoDur ?? 0) : 1;
     v.volume = anim ? 0 : (c?.volumeVideo ?? 0);
-    v.playbackRate = 1 / lento;
+    v.playbackRate = 1 / lentoDe(c);
     if (tocando) {
-      v.currentTime = inicioV + local / lento;
+      v.currentTime = posVideo(local, v.duration);
       void v.play().catch(() => undefined);
     } else v.pause();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,7 +179,7 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
 
   const escala = tam.h / h;
   const est = estiloLegenda(projeto.legenda);
-  const leg = c && est.ativa ? legendaNoTempo(c.palavras, est.palavrasPorLinha, local, c.duracao) : null;
+  const leg = c && est.ativa ? legendaNoTempo(comPontuacao(c.texto, c.palavras), est.palavrasPorLinha, local, c.duracao) : null;
   const fonte = est.tamanho * (h / 1920) * (w > h ? 1.3 : 1) * escala;
   // transição de entrada: nos primeiros instantes a cena anterior ainda aparece por baixo
   const dTrans = c ? duracaoTransicao(projeto, projeto.cenas, i) : 0;
@@ -202,11 +207,18 @@ export function Player({ projeto, tempo, tocando }: Props): React.JSX.Element {
               src={urlMidia(cena.midia)}
               muted={!cena.volumeVideo}
               playsInline
-              onLoadedMetadata={(e) => (e.currentTarget.currentTime = (cena.inicioVideo ?? 0) + (cena.id === c?.id ? local : 0))}
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                v.playbackRate = 1 / lentoDe(cena);
+                v.currentTime = cena.id === c?.id ? posVideo(local, v.duration) : (cena.inicioVideo ?? 0);
+              }}
               onPlay={() => void fundo.current?.play().catch(() => undefined)}
               onPause={() => fundo.current?.pause()}
               onSeeked={(e) => fundo.current && (fundo.current.currentTime = e.currentTarget.currentTime)}
               onTimeUpdate={(e) => {
+                // fim do trecho escolhido: para no último quadro (como no vídeo exportado)
+                const fimT = cena.midiaTipo === 'video' ? trechoVideo(cena).fim : undefined;
+                if (fimT !== undefined && e.currentTarget.currentTime >= fimT) e.currentTarget.pause();
                 const f = fundo.current;
                 if (f && Math.abs(f.currentTime - e.currentTarget.currentTime) > 0.3) f.currentTime = e.currentTarget.currentTime;
               }}

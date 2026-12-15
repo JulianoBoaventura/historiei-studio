@@ -1,5 +1,5 @@
 // Padrões e presets de legenda e transições, usados pela prévia e pelo render.
-import type { EstiloLegenda, Projeto, Transicao } from './types';
+import type { EstiloLegenda, Palavra, Projeto, Transicao } from './types';
 
 export type EstiloCompleto = Required<EstiloLegenda>;
 
@@ -101,3 +101,30 @@ export function palavrasChave(texto: string): Set<string> {
 }
 
 export const ehChave = (chaves: Set<string>, palavra: string): boolean => chaves.has(norm(palavra));
+
+/**
+ * As vozes (Edge, ElevenLabs) devolvem as palavras sem pontuação ("concreta" em vez de "concreta?").
+ * Aqui cada palavra falada pega a forma escrita no texto da cena, com ? ! , . e aspas.
+ */
+export function comPontuacao(texto: string | undefined, palavras: Palavra[] | undefined): Palavra[] | undefined {
+  if (!texto || !palavras?.length) return palavras;
+  // pedaços só de pontuação ("?", "—") grudam na palavra de antes
+  const tokens: string[] = [];
+  for (const t of limparFala(texto).split(' ')) {
+    if (!t) continue;
+    if (!norm(t) && tokens.length) tokens[tokens.length - 1] += t;
+    else tokens.push(t);
+  }
+  let j = 0;
+  return palavras.map((w) => {
+    const n = norm(w.t);
+    if (!n) return w;
+    for (let k = j; k < Math.min(tokens.length, j + 6); k++) {
+      if (norm(tokens[k]) === n) {
+        j = k + 1;
+        return tokens[k] === w.t ? w : { ...w, t: tokens[k] };
+      }
+    }
+    return w;
+  });
+}
